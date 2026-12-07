@@ -2,7 +2,7 @@
 
 .PHONY: all cli notices test test-backend test-frontend e2e
 
-CLI_LDFLAGS := -s -w $(if $(CLI_VERSION),-X s2d/internal/core.Version=$(CLI_VERSION))
+CLI_LDFLAGS := -s -w $(if $(CLI_VERSION),-X s2d/internal/cli.Version=$(CLI_VERSION))
 
 all:
 	mkdir -p bin

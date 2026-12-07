@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the hosting assets for an app release: its Compose file and host scripts."""
+"""Build the assets for a server release: its Compose file, host scripts, and CLI installers."""
 
 import argparse
 from pathlib import Path
@@ -30,9 +30,12 @@ compose = compose.replace(build, f"    image: {args.image}:{args.version}\n")
 args.output.mkdir(parents=True, exist_ok=True)
 (args.output / "compose.yaml").write_text(compose, encoding="utf-8", newline="\n")
 # The repository's host scripts are published under the asset names that the
-# README, the setup scripts, and the Updates page use.
+# README, the setup scripts, and the Updates page use. The CLI installers are
+# here so the README's latest-release links find them; they look up the newest
+# CLI release themselves.
 for source, asset in (
     ("setup-server.sh", "setup-s2d.sh"), ("setup-server.ps1", "setup-s2d.ps1"),
     ("update-server.sh", "update-s2d.sh"), ("update-server.ps1", "update-s2d.ps1"),
+    ("install.sh", "install.sh"), ("install.ps1", "install.ps1"),
 ):
     shutil.copyfile(ROOT / "scripts" / source, args.output / asset)

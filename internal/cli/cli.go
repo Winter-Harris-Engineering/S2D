@@ -104,9 +104,9 @@ func (runner *Runner) Run(ctx context.Context, args []string) (err error) {
 			return errors.New("usage: s2d version [--json]")
 		}
 		if *flags.Bool("json") {
-			return runner.writeJSON(map[string]string{"version": core.Version})
+			return runner.writeJSON(map[string]string{"version": Version})
 		}
-		_, err := fmt.Fprintf(runner.Out, "s2d v%s\n", core.Version)
+		_, err := fmt.Fprintf(runner.Out, "s2d v%s\n", Version)
 		return err
 	case "api":
 		return runner.apiCommand(ctx, args[1:])

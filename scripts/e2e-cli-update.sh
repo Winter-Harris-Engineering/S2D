@@ -36,10 +36,9 @@ for platform in linux-amd64 linux-arm64 windows-amd64 windows-arm64; do
   GOARCH="${platform#*-}"
   ASSET="s2d-$platform"
   [[ "$GOOS" == windows ]] && ASSET+='.exe'
-  CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w -X s2d/internal/core.Version=$CANDIDATE_VERSION" -o "$TEMP_DIR/release/$ASSET" ./cmd/s2d
+  CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w -X s2d/internal/cli.Version=$CANDIDATE_VERSION" -o "$TEMP_DIR/release/$ASSET" ./cmd/s2d
 done
-cp scripts/install.sh scripts/install.ps1 "$TEMP_DIR/release/"
-(cd "$TEMP_DIR/release" && sha256sum s2d-linux-amd64 s2d-linux-arm64 s2d-windows-amd64.exe s2d-windows-arm64.exe install.sh install.ps1 > SHA256SUMS)
+(cd "$TEMP_DIR/release" && sha256sum s2d-linux-amd64 s2d-linux-arm64 s2d-windows-amd64.exe s2d-windows-arm64.exe > SHA256SUMS)
 # The current version stands in for a release from before the split, when vX.Y.Z
 # releases carried the CLI.
 scripts/package-cli-release.sh "$CURRENT_VERSION" "$TEMP_DIR/package"

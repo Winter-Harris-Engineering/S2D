@@ -57,7 +57,7 @@ command -v docker >/dev/null
 command -v jq >/dev/null
 docker info >/dev/null
 HOST_PORT="$(reserve_port)"
-RELEASE_VERSION="$(python3 scripts/check-release-version.py)"
+RELEASE_VERSION="$(python3 scripts/check-release-version.py server)"
 
 mkdir -p "$TEMP_DIR/old-source"
 if git rev-parse --verify "${S2D_DEPLOY_E2E_BASE_REF:-HEAD}^{commit}" >/dev/null 2>&1; then

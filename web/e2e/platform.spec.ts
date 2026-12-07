@@ -8,7 +8,14 @@ import { scopeCommands, verifyCLIActiveProject } from './cli-project-scope';
 
 const cli = process.env.S2D_E2E_CLI;
 const serverVersion = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
-const cliVersion = process.env.S2D_E2E_CLI_VERSION ?? serverVersion;
+// The CLI is versioned and released separately from the server.
+const cliVersion = process.env.S2D_E2E_CLI_VERSION ?? sourceCLIVersion();
+
+function sourceCLIVersion() {
+  const match = /^var Version = "([^"]+)"\r?$/m.exec(readFileSync('../internal/cli/version.go', 'utf8'));
+  if (!match) throw new Error('internal/cli/version.go must declare the CLI version');
+  return match[1];
+}
 const cliConfig = process.env.S2D_E2E_CLI_CONFIG;
 const baseURL = process.env.S2D_E2E_BASE_URL ?? 'http://127.0.0.2:8080';
 const serverHost = process.env.S2D_E2E_SERVER_HOST ?? '127.0.0.2';

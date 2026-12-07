@@ -27,11 +27,11 @@ Enter your server hostname, such as `s2d.example.com`. The setup downloads the l
 
 Set up your HTTPS reverse proxy to forward to `127.0.0.1:8080`, then open your HTTPS origin to create the first administrator. Setup asks for a one-time token: run `docker compose logs s2d` and copy the `setup_token` value. See the [NGINX example and hosting guide](docs/hosting.md), including the trusted proxy setting for per-client sign-in limits.
 
-To update, run `./update-s2d.sh` in the same folder. **Administration → Updates** shows when a new release is available.
+To update, run `./update-s2d.sh` in the same folder. **Administration → Updates** shows when a new server release is available.
 
 ## CLI
 
-Install the CLI from the latest [GitHub release](https://github.com/Winter-Harris-Engineering/S2D/releases).
+The installers download the newest CLI release from [GitHub Releases](https://github.com/Winter-Harris-Engineering/S2D/releases).
 
 **Linux**
 
@@ -55,7 +55,7 @@ s2d login
 s2d whoami
 ```
 
-See the [CLI Usage Guide](docs/cli-usage.md) and [release verification instructions](docs/cli-distribution.md#verify-releases).
+Run `s2d update` to install a newer CLI release. See the [CLI Usage Guide](docs/cli-usage.md) and [release verification instructions](docs/cli-distribution.md#verify-releases).
 
 ## Development
 

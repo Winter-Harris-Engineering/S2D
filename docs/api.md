@@ -91,7 +91,7 @@ Deleting an issue is irreversible: associated comments, activity, and label link
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET`, `POST` | `/admin/users` | List/search or create users |
-| `GET` | `/admin/updates` | Current version, release repository, automatic-check setting, whether an access token is saved, and the last check's latest version, release page, or error; never returns the token |
+| `GET` | `/admin/updates` | Current version, release repository, automatic-check setting, whether an access token is saved, and the last check's newest server release version, release page, or error; never returns the token |
 | `POST` | `/admin/updates/check` | Check the release repository now and return the same status |
 | `PUT` | `/admin/updates/settings` | Save `{ "repository": "https://host/owner/repo", "automaticChecks": true }`; a repository on another host removes the saved token |
 | `PUT`, `DELETE` | `/admin/updates/token` | Save `{ "token": "..." }` for a private release repository, or remove it |

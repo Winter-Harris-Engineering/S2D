@@ -17,8 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"s2d/internal/core"
 )
 
 func TestReleaseVersionAndURLValidation(t *testing.T) {
@@ -173,9 +171,9 @@ func newUpdateFixture(t *testing.T) *updateFixture {
 	updateGOOS, updateGOARCH = "linux", "amd64"
 	t.Cleanup(func() { updateGOOS, updateGOARCH = previousOS, previousArch })
 	// Use fixture versions independent of the current release.
-	previousVersion := core.Version
-	core.Version = "1.0.1"
-	t.Cleanup(func() { core.Version = previousVersion })
+	previousVersion := Version
+	Version = "1.0.1"
+	t.Cleanup(func() { Version = previousVersion })
 	fixture := &updateFixture{tag: "cli-v1.0.2", binary: []byte("#!/bin/sh\nprintf '{\"version\":\"1.0.2\"}\\n'\n"), status: map[string]int{}}
 	fixture.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fixture.requests = append(fixture.requests, r.URL.RequestURI())
@@ -386,12 +384,12 @@ func TestCLIUpdateMetadataAndArguments(t *testing.T) {
 		t.Fatalf("unsupported OS: %v", err)
 	}
 	updateGOOS = "linux"
-	previousVersion := core.Version
-	core.Version = "invalid"
+	previousVersion := Version
+	Version = "invalid"
 	if err := runner.Run(ctx, base); err == nil || !strings.Contains(err.Error(), "current CLI version") {
 		t.Fatalf("invalid current version: %v", err)
 	}
-	core.Version = previousVersion
+	Version = previousVersion
 	if err := runner.Run(ctx, append(append([]string{}, base...), "--not-a-flag")); err == nil {
 		t.Fatal("accepted unknown flag")
 	}

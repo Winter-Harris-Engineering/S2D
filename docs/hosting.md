@@ -34,7 +34,7 @@ Trust only proxies that you control and that set `X-Forwarded-For` themselves. A
 
 ## Updates
 
-**Administration → Updates** shows when a newer release is available. With **Check for updates automatically** on, the server checks its release repository once a day; turn it off to stop that request. Apart from sign-in providers you configure, it is the only request the server makes to another service. Select **Check for updates** to check now.
+**Administration → Updates** shows when a newer server release is available. With **Check for updates automatically** on, the server checks its release repository once a day; turn it off to stop that request. Apart from sign-in providers you configure, it is the only request the server makes to another service. Select **Check for updates** to check now.
 
 To update, run the update script in the installation folder on the Docker host:
 
@@ -50,7 +50,7 @@ No S2D container has access to the Docker daemon. An update runs with the Docker
 
 The default release repository is `https://github.com/Winter-Harris-Engineering/S2D`. To follow a fork, enter its address under **Release repository**. It can be on GitHub.com, GHE.com, or GitHub Enterprise Server, such as `https://ghes.example.com/team/s2d`. For a private repository, save an **Access token** that can read the repository's releases, such as a fine-grained token with read-only Contents permission. The server stores the token encrypted with the key beside its database. It sends the token only to that repository's host and removes it when you choose a repository on another host.
 
-A fork's releases must publish `compose.yaml` and the update scripts, as this repository's release workflow does. If its images are in a private registry, run `docker login` for that registry on the host before updating. For GitHub Enterprise Server with a private certificate authority, make the CA certificate available in the container, for example by mounting it and setting `SSL_CERT_FILE`.
+A fork's server releases must be tagged `vX.Y.Z` and publish `compose.yaml` and the update scripts, as this repository's release workflow does. If its images are in a private registry, run `docker login` for that registry on the host before updating. For GitHub Enterprise Server with a private certificate authority, make the CA certificate available in the container, for example by mounting it and setting `SSL_CERT_FILE`.
 
 ### Recover from a failed update
 

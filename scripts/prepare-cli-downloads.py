@@ -22,8 +22,6 @@ ASSETS = (
     "s2d-linux-arm64",
     "s2d-windows-amd64.exe",
     "s2d-windows-arm64.exe",
-    "install.sh",
-    "install.ps1",
 )
 STABLE = r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
 
@@ -40,7 +38,7 @@ def verify(release_dir: Path) -> None:
             raise ValueError("invalid or duplicate SHA256SUMS entry")
         checksums[match.group(2)] = match.group(1).lower()
     if set(checksums) != set(ASSETS):
-        raise ValueError("SHA256SUMS must list exactly the four binaries and two installers")
+        raise ValueError("SHA256SUMS must list exactly the four CLI binaries")
     for name in ASSETS:
         asset = release_dir / name
         if not asset.is_file() or asset.is_symlink():
