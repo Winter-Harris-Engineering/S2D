@@ -1,43 +1,57 @@
 version: 2
+
+# Dependabot opens at most one routine pull request per ecosystem each month.
+# The Dependabot auto-merge workflow merges it once the required test and
+# security checks pass. Merging never publishes a release, so updates reach
+# users only when the shared version is bumped. Major upgrades of application
+# dependencies and images are planned by hand.
+#
+# The 7-day cooldown waits before proposing a new upstream release, so a
+# compromised package version is usually withdrawn before it is suggested.
+# Security updates are not delayed by the schedule or the cooldown.
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
     groups:
       go-modules:
-        update-types: [minor, patch]
+        patterns: ["*"]
+      go-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   - package-ecosystem: npm
     directory: /web
     schedule:
-      interval: weekly
+      interval: monthly
+    cooldown:
+      default-days: 7
     ignore:
-      # Major Mantine and TypeScript releases need a planned migration.
-      - dependency-name: "@mantine/*"
+      # This also keeps @types/node on the Node 24 runtime that CI and the image use.
+      - dependency-name: "*"
         update-types: [version-update:semver-major]
-      - dependency-name: typescript
-        update-types: [version-update:semver-major]
-      # Node types follow the Node 24 runtime that CI and the image use.
-      - dependency-name: "@types/node"
-        versions: [">=25"]
     groups:
-      # The Mantine packages must share one version.
-      mantine:
-        patterns: ["@mantine/*"]
-      web-production:
-        dependency-type: production
-        update-types: [minor, patch]
-      web-development:
-        dependency-type: development
-        update-types: [minor, patch]
+      web-dependencies:
+        patterns: ["*"]
+      web-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   # Workflow actions are pinned to commit SHAs; Dependabot updates the SHA and
-  # its version comment together.
+  # its version comment together. Their major releases are included, because
+  # actions retire old runtimes that way, and CI verifies every change.
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ["*"]
@@ -47,8 +61,12 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    cooldown:
+      default-days: 7
     ignore:
-      # The images build on the Node 24 line that CI uses.
-      - dependency-name: node
+      - dependency-name: "*"
         update-types: [version-update:semver-major]
+    groups:
+      docker-images:
+        patterns: ["*"]
