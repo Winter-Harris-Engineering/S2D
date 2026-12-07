@@ -2,7 +2,7 @@
 
 Use `docker compose logs -f s2d` to follow the server. It emits timestamped JSON with a severity, component, and message. Server request records include the route template, HTTP status, duration, and a generated `request_id`. Match that ID with the response’s `X-Request-ID` header, the browser console, or CLI diagnostics.
 
-With automatic update checks on, the server logs each daily check with the release repository, the latest version, and whether an update is available, or a warning that explains why the check failed. The host update script prints its progress to the terminal that runs it.
+With automatic update checks on, the server logs each daily check with the release repository, the newest server release version, and whether an update is available, or a warning that explains why the check failed. The host update script prints its progress to the terminal that runs it.
 
 Browser API timing and request IDs are visible with **Verbose** enabled in DevTools. API connectivity and response failures and React rendering errors appear at warning or error level. The browser writes to its local console.
 

@@ -4,7 +4,7 @@ Use the [development workflow](development-workflow.md) and [CLI release contrac
 
 ## Review the candidate
 
-- Validate the shared version and run `make test`, vet, race, web lint and build, and the browser, CLI, deployment, and update rehearsals. Run the first-public-release checks in a fresh checkout with no prior release tags.
+- Validate the version of each product you release with `scripts/check-release-version.py server` or `cli`, and run `make test`, vet, race, web lint and build, and the browser, CLI, deployment, and update rehearsals. Run the first-public-release checks in a fresh checkout with no prior release tags.
 - Trace every HTTP route from its authentication and role checks to its object and parent lookup. Review anonymous, disabled, unrelated organization, same-organization nonmember, viewer, editor, owner, and administrator cases. Check session revocation, comment authorship, direct and inherited grants, membership removal, and access to child records by ID and number. Verify the role behavior against the [API contract](api.md).
 - Review bootstrap, password and device login, OAuth state and session binding, token lifetime, CSRF, cookie settings, backup/restore, the release repository token and update script, and artifact trust. Check credential handling in responses, logs, examples, fixtures, and release automation.
 - Run the CI secret, dependency and image scans, plus static analysis for Go, TypeScript, Python, shell and workflows. Triage applicable findings privately. Resolve exploitable authorization and credential issues and unresolved High or Critical findings before shipping. Record remaining findings and their applicability.
@@ -14,6 +14,7 @@ Use the [development workflow](development-workflow.md) and [CLI release contrac
 
 Confirm there is no conflicting Git tag, GitHub release, or versioned GHCR image. Verify the Actions run before announcing the release.
 
-- Confirm `v#.#.#` points to the commit and contains the CLI binaries, installers, and checksums, plus `compose.yaml`, the server setup and update scripts, and `THIRD_PARTY_NOTICES.txt`.
-- Confirm app `#.#.#` and `latest` resolve to the same digest, with Linux AMD64 and ARM64 manifests.
+- For a server release, confirm `v#.#.#` points to the commit and contains `compose.yaml`, the server setup and update scripts, the CLI installers, and `THIRD_PARTY_NOTICES.txt`. Confirm app `#.#.#` and `latest` resolve to the same digest, with Linux AMD64 and ARM64 manifests.
+- For a CLI release, confirm `cli-v#.#.#` points to the commit and contains the CLI binaries, `SHA256SUMS`, and `THIRD_PARTY_NOTICES.txt`.
+- Confirm the repository's latest release is the newest server release.
 - Smoke-test a fresh [hosted installation](hosting.md) and a clean CLI install using the published artifacts. Verify setup protection, health/version, sign-in, and project access with throwaway test data.

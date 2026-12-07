@@ -1,6 +1,6 @@
 # CLI usage
 
-The S2D CLI provides offline help, JSON results, and optional project scope. The server and CLI share the version published in [GitHub Releases](https://github.com/Winter-Harris-Engineering/S2D/releases).
+The S2D CLI provides offline help, JSON results, and optional project scope. The CLI is versioned and released separately from the server, as `cli-vX.Y.Z` [GitHub Releases](https://github.com/Winter-Harris-Engineering/S2D/releases).
 
 Install using the [README](../README.md), or invoke a locally built binary from `bin/cli/`. See [CLI release operations](cli-distribution.md) for packaging and updates.
 

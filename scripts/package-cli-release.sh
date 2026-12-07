@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Package a CLI release: the four CLI binaries and their SHA256SUMS. The
+# installers ship with server releases.
 set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo 'Usage: package-cli-release.sh X.Y.Z OUTPUT_DIR' >&2; exit 2; }
@@ -15,7 +17,6 @@ for asset in s2d-linux-amd64 s2d-linux-arm64 s2d-windows-amd64.exe s2d-windows-a
   [[ -s "$PROJECT_ROOT/bin/cli/$asset" ]] || { echo "Missing $asset; run make cli" >&2; exit 1; }
   cp -- "$PROJECT_ROOT/bin/cli/$asset" "$OUTPUT_DIR/$asset"
 done
-cp -- "$PROJECT_ROOT/scripts/install.sh" "$PROJECT_ROOT/scripts/install.ps1" "$OUTPUT_DIR/"
 
 case "$(uname -m)" in
   x86_64|amd64) HOST_ARCH=amd64 ;;
@@ -24,5 +25,5 @@ case "$(uname -m)" in
 esac
 REPORTED="$("$OUTPUT_DIR/s2d-linux-$HOST_ARCH" version --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
 [[ "$REPORTED" == "$VERSION" ]] || { echo "Built CLI reports $REPORTED; expected $VERSION" >&2; exit 1; }
-(cd "$OUTPUT_DIR" && sha256sum s2d-linux-amd64 s2d-linux-arm64 s2d-windows-amd64.exe s2d-windows-arm64.exe install.sh install.ps1 > SHA256SUMS)
+(cd "$OUTPUT_DIR" && sha256sum s2d-linux-amd64 s2d-linux-arm64 s2d-windows-amd64.exe s2d-windows-arm64.exe > SHA256SUMS)
 echo "Packaged s2d CLI v$VERSION in $OUTPUT_DIR"

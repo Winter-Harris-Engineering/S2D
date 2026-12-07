@@ -18,8 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"s2d/internal/core"
 )
 
 // Public GitHub releases need no S2D session or publisher credential.
@@ -103,7 +101,7 @@ func (runner *Runner) updateCommand(ctx context.Context, args []string) error {
 	if *version != "" && targetVersion != strings.TrimPrefix(*version, "v") {
 		return errors.New("release tag does not match requested version")
 	}
-	current, err := parseReleaseVersion(core.Version)
+	current, err := parseReleaseVersion(Version)
 	if err != nil {
 		return fmt.Errorf("current CLI version: %w", err)
 	}

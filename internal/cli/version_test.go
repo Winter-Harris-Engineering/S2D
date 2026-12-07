@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"s2d/internal/core"
 )
 
 func TestVersionCommand(t *testing.T) {
@@ -19,7 +17,7 @@ func TestVersionCommand(t *testing.T) {
 		if err := runner.Run(context.Background(), []string{command}); err != nil {
 			t.Fatal(err)
 		}
-		if output.String() != fmt.Sprintf("s2d v%s\n", core.Version) {
+		if output.String() != fmt.Sprintf("s2d v%s\n", Version) {
 			t.Fatalf("version output = %q", output.String())
 		}
 	}

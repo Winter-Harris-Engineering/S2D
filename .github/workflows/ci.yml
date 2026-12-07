@@ -51,7 +51,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: python3 scripts/check-release-version.py
+      - run: |
+          python3 scripts/check-release-version.py server
+          python3 scripts/check-release-version.py cli
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.4'
@@ -86,33 +88,44 @@ jobs:
     needs: [test, security]
     runs-on: ubuntu-latest
     outputs:
-      publish: ${{ steps.select.outputs.publish }}
+      server_publish: ${{ steps.server.outputs.publish }}
+      server_version: ${{ steps.server.outputs.version }}
+      server_tag: ${{ steps.server.outputs.tag }}
+      server_previous: ${{ steps.server.outputs.previous }}
+      cli_publish: ${{ steps.cli.outputs.publish }}
+      cli_version: ${{ steps.cli.outputs.version }}
+      cli_tag: ${{ steps.cli.outputs.tag }}
+      cli_previous: ${{ steps.cli.outputs.previous }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Publish only a version that has no release tag
-        id: select
+      # Each product publishes only a version that has no release yet.
+      - name: Select the server release
+        id: server
         run: |
-          VERSION="$(python3 scripts/check-release-version.py)"
-          if git rev-parse --quiet --verify "refs/tags/v$VERSION" >/dev/null; then
-            echo "::notice::S2D $VERSION is already released. Bump the shared version to publish a release."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
+          OUTPUT="$(python3 scripts/check-release-version.py server --github-output)"
+          echo "$OUTPUT" | tee -a "$GITHUB_OUTPUT"
+      - name: Select the CLI release
+        id: cli
+        run: |
+          OUTPUT="$(python3 scripts/check-release-version.py cli --github-output)"
+          echo "$OUTPUT" | tee -a "$GITHUB_OUTPUT"
+      - name: Report a merge that publishes nothing
+        if: steps.server.outputs.publish != 'true' && steps.cli.outputs.publish != 'true'
+        run: echo "::notice::The server and CLI versions are already released. Bump a product's version to publish it."
 
-  release:
-    if: needs.version.outputs.publish == 'true'
+  release-cli:
+    if: needs.version.outputs.cli_publish == 'true'
     needs: [version]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: write
     env:
-      IMAGE: ghcr.io/winter-harris-engineering/s2d
-      CANDIDATE: 127.0.0.1:5000/s2d
+      VERSION: ${{ needs.version.outputs.cli_version }}
+      TAG: ${{ needs.version.outputs.cli_tag }}
+      PREVIOUS: ${{ needs.version.outputs.cli_previous }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,15 +140,62 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Select release version
-        run: echo "VERSION=$(python3 scripts/check-release-version.py)" >> "$GITHUB_ENV"
       - name: Install production web dependencies for notices
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
         working-directory: web
-      - name: Package installation assets
+      - name: Package the CLI release
+        run: |
+          ASSETS="$RUNNER_TEMP/s2d-cli-$VERSION"
+          scripts/package-cli-release.sh "$VERSION" "$ASSETS"
+          python3 scripts/third-party-notices.py --output "$ASSETS/THIRD_PARTY_NOTICES.txt"
+      - name: Publish the CLI release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The latest release must stay the newest server release: the README
+          # links and server setup download from it. Publishing a draft marks it
+          # latest unless told otherwise, so both commands say --latest=false.
+          gh release create "$TAG" "$RUNNER_TEMP/s2d-cli-$VERSION"/* \
+            --draft --latest=false --target "$GITHUB_SHA" --title "s2d CLI v$VERSION" \
+            --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}
+          gh release edit "$TAG" --draft=false --latest=false
+
+  release-server:
+    # A server release follows the CLI release from the same merge.
+    if: >-
+      !cancelled() && needs.version.outputs.server_publish == 'true' &&
+      (needs.release-cli.result == 'success' || needs.release-cli.result == 'skipped')
+    needs: [version, release-cli]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ghcr.io/winter-harris-engineering/s2d
+      CANDIDATE: 127.0.0.1:5000/s2d
+      VERSION: ${{ needs.version.outputs.server_version }}
+      TAG: ${{ needs.version.outputs.server_tag }}
+      PREVIOUS: ${{ needs.version.outputs.server_previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install production web dependencies for notices
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+        working-directory: web
+      - name: Package the server release assets
         run: |
           ASSETS="$RUNNER_TEMP/s2d-release-$VERSION"
-          scripts/package-cli-release.sh "$VERSION" "$ASSETS"
           python3 scripts/package-server-release.py "$VERSION" "$IMAGE" "$ASSETS"
           python3 scripts/third-party-notices.py --output "$ASSETS/THIRD_PARTY_NOTICES.txt"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
@@ -204,16 +264,49 @@ jobs:
           if missing:
               raise SystemExit(f"Release image is missing platforms: {sorted(missing)}")
           '
-      - name: Publish server and CLI release
+      - name: Publish the server release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v$VERSION"
           gh release create "$TAG" "$RUNNER_TEMP/s2d-release-$VERSION"/* \
-            --draft --target "$GITHUB_SHA" --title "s2d $TAG" --generate-notes
+            --draft --target "$GITHUB_SHA" --title "s2d server v$VERSION" \
+            --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}
           gh release edit "$TAG" --draft=false --latest
           docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE:$VERSION"
           VERSIONED_DIGEST="$(docker buildx imagetools inspect --raw "$IMAGE:$VERSION" | sha256sum | cut -d ' ' -f 1)"
           LATEST_DIGEST="$(docker buildx imagetools inspect --raw "$IMAGE:latest" | sha256sum | cut -d ' ' -f 1)"
           test "$VERSIONED_DIGEST" = "$LATEST_DIGEST"
           echo "Published $IMAGE:$VERSION and :latest at sha256:$VERSIONED_DIGEST"
+
+  verify-latest:
+    if: >-
+      !cancelled() &&
+      (needs.release-cli.result == 'success' || needs.release-server.result == 'success')
+    needs: [release-cli, release-server]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Keep the newest server release marked latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -o pipefail
+          # The README links and server setup download from the latest release,
+          # so it must be the newest stable server release: a vX.Y.Z release
+          # with compose.yaml. Re-mark it once if a CLI release took its place.
+          NEWEST="$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[]
+            | select(.draft == false and .prerelease == false)
+            | select(.tag_name | test("^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$"))
+            | select(any(.assets[]; .name == "compose.yaml"))
+            | .tag_name' | sort -V | tail -n 1)"
+          test -n "$NEWEST"
+          LATEST="$(gh api "repos/$REPO/releases/latest" --jq .tag_name)"
+          if [[ "$LATEST" != "$NEWEST" ]]; then
+            echo "::warning::The latest release was $LATEST; marking $NEWEST latest again."
+            gh release edit "$NEWEST" --repo "$REPO" --latest
+            LATEST="$(gh api "repos/$REPO/releases/latest" --jq .tag_name)"
+          fi
+          test "$LATEST" = "$NEWEST"
+          echo "The latest release is the newest server release, $NEWEST."

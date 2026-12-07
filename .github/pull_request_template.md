@@ -11,4 +11,4 @@
 - [ ] `go vet ./...`, `go test -race ./...`, and `cd web && npm run lint` pass
 - [ ] `./scripts/e2e.sh` covers and passes any behavior change
 - [ ] Documentation matches the change
-- [ ] The shared version is bumped if this merge should publish a release
+- [ ] The server or CLI version is bumped if this merge should publish that release
