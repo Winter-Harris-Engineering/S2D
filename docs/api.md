@@ -4,14 +4,14 @@ Responses include `X-Request-ID` for correlation with [console logs](logging.md)
 
 All endpoints use JSON under `/api/v1`. Errors use `application/problem+json` with `status` and `detail` fields. Browser requests authenticate with an HttpOnly `SameSite=Lax` cookie; CLI requests use an opaque bearer token. Unsafe browser requests must match either the configured public origin or the request's effective host.
 
-The built `s2d` CLI can call any authorized endpoint through its configured server and device-login credential. The path is relative to `/api/v1`, and redirects are not followed, so a response cannot move the credential to another URL. Each successful call prints one JSON value. HTTP 204 prints `null`; failures exit nonzero with `{"status": <HTTP status>, "error": "..."}` on stderr. Do not expose CLI configuration or grant an automation account more access than it needs.
+The built `s2d` CLI can call any authorized endpoint through its configured server and device-login credential. The path is relative to `/api/v1` and omits the leading slash, such as `projects`. Redirects are not followed, so a response cannot move the credential to another URL. Each successful call prints one JSON value. HTTP 204 prints `null`; failures exit nonzero with `{"status": <HTTP status>, "error": "..."}` on stderr. Do not expose CLI configuration or grant an automation account more access than it needs.
 
 For a first connection, use `s2d server s2d.example.com` and `s2d login`. Reuse existing configuration for normal API work: selecting a server again clears login and active project. Saved project scope does not change native API paths; include the exact project ID in a project route. See [CLI usage](cli-usage.md) for friendly commands and JSON result shapes.
 
 ```bash
-s2d api get /me
-s2d api get '/projects?limit=50'
-s2d api post /projects --data '{"organizationId":"<organization-id>","name":"Build Planner","description":""}'
+s2d api get me
+s2d api get 'projects?limit=50'
+s2d api post projects --data '{"organizationId":"<organization-id>","name":"Build Planner","description":""}'
 ```
 
 Read collection `page.nextCursor` and request the next page when present; do not assume a first page contains the complete organization or project. The friendly `s2d organizations list`, `projects list`, and `issues list` commands follow cursors automatically.

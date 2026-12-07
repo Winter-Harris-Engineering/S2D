@@ -90,14 +90,14 @@ Mutations preserve the original API envelope, including fields unknown to the cl
 ## Advanced triage with the native API
 
 ```bash
-s2d api get '/projects?limit=100'
-s2d api get '/projects/PROJECT_ID/milestones'
-s2d api get '/projects/PROJECT_ID/work-items?status=ready&priority=high&limit=100'
-s2d api get '/projects/PROJECT_ID/work-items?milestone=none&assignee=unassigned'
-s2d api get '/projects/PROJECT_ID/work-items?due=overdue&today=YYYY-MM-DD'
-s2d api get '/projects/PROJECT_ID/work-items?limit=100&cursor=URL_ENCODED_CURSOR'
+s2d api get 'projects?limit=100'
+s2d api get 'projects/PROJECT_ID/milestones'
+s2d api get 'projects/PROJECT_ID/work-items?status=ready&priority=high&limit=100'
+s2d api get 'projects/PROJECT_ID/work-items?milestone=none&assignee=unassigned'
+s2d api get 'projects/PROJECT_ID/work-items?due=overdue&today=YYYY-MM-DD'
+s2d api get 'projects/PROJECT_ID/work-items?limit=100&cursor=URL_ENCODED_CURSOR'
 ```
 
 Replace `YYYY-MM-DD` with the relevant user's current calendar day and URL-encode query values. Filters are `q`, `status`, `priority`, `assignee` (user ID or `unassigned`), `milestone` (ID or `none`), and `due` (`overdue` or `upcoming`). Due filters require `today` and exclude completed issues. Filters apply before pagination. Paged collections accept `limit` 1–100 (default 50); follow each opaque `page.nextCursor` while retaining the same filters. Milestone listing returns whole-project progress counts.
 
-`s2d api <get|post|patch|put|delete> </relative-path> [--data JSON]` uses the configured endpoint and device token. Paths omit `/api/v1`. Project routes must identify the project explicitly, regardless of saved scope. Success returns the API JSON or `null` for HTTP 204. Inspect the [API contract](../../../../docs/api.md) and current server behavior before low-level mutations. Never copy the private configuration or bearer token into the repository.
+`s2d api <get|post|patch|put|delete> <relative-path> [--data JSON]` uses the configured endpoint and device token. Paths omit `/api/v1` and the leading slash, such as `projects/PROJECT_ID/milestones`; Git Bash on Windows rewrites an argument that starts with `/` into a file path. Project routes must identify the project explicitly, regardless of saved scope. Success returns the API JSON or `null` for HTTP 204. Inspect the [API contract](../../../../docs/api.md) and current server behavior before low-level mutations. Never copy the private configuration or bearer token into the repository.

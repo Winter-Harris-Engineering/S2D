@@ -21,7 +21,7 @@ func (err *APIError) Error() string { return err.Detail }
 
 func (runner *Runner) apiCommand(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return &APIError{Detail: "usage: s2d api <get|post|patch|put|delete> </resource-path> [--data JSON]"}
+		return &APIError{Detail: "usage: s2d api <get|post|patch|put|delete> <resource-path> [--data JSON]"}
 	}
 	method := strings.ToUpper(args[0])
 	key := "api " + strings.ToLower(args[0])
@@ -67,10 +67,25 @@ func (runner *Runner) apiCommand(ctx context.Context, args []string) error {
 	return nil
 }
 
+var errAPIPathForm = errors.New("path must be relative to /api/v1, such as projects/PROJECT_ID")
+
+// apiPath resolves a resource path relative to /api/v1. The leading slash is
+// optional because Git Bash and other MSYS shells on Windows rewrite an
+// argument that starts with one into a file path before the CLI receives it.
 func apiPath(value string) (string, error) {
+	if isWindowsFilePath(value) {
+		return "", fmt.Errorf("path %q is a Windows file path; Git Bash rewrites arguments that start with /, so omit the leading slash, as in projects/PROJECT_ID", value)
+	}
+	if !strings.HasPrefix(value, "/") {
+		relative, err := url.Parse(value)
+		if value == "" || err != nil || relative.Scheme != "" {
+			return "", errAPIPathForm
+		}
+		value = "/" + value
+	}
 	parsed, err := url.ParseRequestURI(value)
-	if err != nil || !strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") || strings.ContainsAny(value, "\\#\r\n") || parsed == nil || parsed.IsAbs() || parsed.Host != "" || parsed.Fragment != "" {
-		return "", errors.New("path must be relative to /api/v1 and begin with a single slash")
+	if err != nil || strings.HasPrefix(value, "//") || strings.ContainsAny(value, "\\#\r\n") || parsed == nil || parsed.IsAbs() || parsed.Host != "" || parsed.Fragment != "" {
+		return "", errAPIPathForm
 	}
 	if strings.HasPrefix(parsed.Path, "/api/") {
 		return "", errors.New("omit /api/v1 from the path")
@@ -81,4 +96,11 @@ func apiPath(value string) (string, error) {
 		}
 	}
 	return "/api/v1" + value, nil
+}
+
+// isWindowsFilePath reports a drive-letter path such as
+// C:/Program Files/Git/projects, which Git Bash passes for /projects.
+func isWindowsFilePath(value string) bool {
+	drive := len(value) >= 3 && (('A' <= value[0] && value[0] <= 'Z') || ('a' <= value[0] && value[0] <= 'z'))
+	return drive && value[1] == ':' && (value[2] == '/' || value[2] == '\\')
 }

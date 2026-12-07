@@ -91,6 +91,52 @@ func TestAPICommandRejectsUnsafeOrInvalidInput(t *testing.T) {
 	}
 }
 
+func TestAPICommandAcceptsPathsWithoutLeadingSlash(t *testing.T) {
+	requests := []string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.RequestURI())
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+	runner := New()
+	runner.Out = &bytes.Buffer{}
+	runner.ConfigPath = t.TempDir() + "/config.json"
+	if err := runner.saveConfig(Config{Server: server.URL, Token: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"api", "get", "projects/PROJECT_ID/members"},
+		{"api", "get", "projects?q=small%20team"},
+		{"api", "post", "projects/PROJECT_ID/labels", "--data", `{"name":"CLI"}`},
+		{"api", "get", "/projects/PROJECT_ID/members"},
+	} {
+		if err := runner.Run(context.Background(), args); err != nil {
+			t.Fatalf("args=%v err=%v", args, err)
+		}
+	}
+	want := "GET /api/v1/projects/PROJECT_ID/members,GET /api/v1/projects?q=small%20team,POST /api/v1/projects/PROJECT_ID/labels,GET /api/v1/projects/PROJECT_ID/members"
+	if got := strings.Join(requests, ","); got != want {
+		t.Fatalf("requests = %s", got)
+	}
+}
+
+func TestAPIPathExplainsShellRewrittenWindowsPaths(t *testing.T) {
+	for _, value := range []string{"C:/Program Files/Git/projects/PROJECT_ID/members", `c:\Users\dev\projects`} {
+		_, err := apiPath(value)
+		if err == nil || !strings.Contains(err.Error(), "Windows file path") || !strings.Contains(err.Error(), "omit the leading slash") {
+			t.Fatalf("value=%q err=%v", value, err)
+		}
+	}
+	for _, value := range []string{
+		"", "C:", "1:/projects", "mailto:team@example.com", "https://other.example/projects", "projects%zz",
+		"api/v1/projects", "projects/../users", "projects/%2e%2e/users", `projects\users`, "projects#fragment",
+	} {
+		if path, err := apiPath(value); err == nil {
+			t.Fatalf("value=%q was accepted as %q", value, path)
+		}
+	}
+}
+
 type failedOutput struct{}
 
 func (failedOutput) Write([]byte) (int, error) { return 0, errors.New("output unavailable") }
