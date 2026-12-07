@@ -69,12 +69,20 @@ fi
 [[ ! -e "$TEMP_DIR/public/downloads/invalid" ]] || { echo 'Failed publication left a visible download tree' >&2; exit 1; }
 
 mkdir -p "$TEMP_DIR/home"
-cat scripts/install.sh | HOME="$TEMP_DIR/home" sh -s -- --release-api "$RELEASE_API" --install-dir "$TEMP_DIR/installed"
+# Install the way the README does: piped into bash.
+cat scripts/install.sh | HOME="$TEMP_DIR/home" bash -s -- --release-api "$RELEASE_API" --install-dir "$TEMP_DIR/installed"
 [[ "$("$TEMP_DIR/installed/s2d" version --json)" == "{\"version\":\"$CANDIDATE_VERSION\"}" ]]
 grep -q "export PATH=.*$TEMP_DIR/installed" "$TEMP_DIR/home/.profile"
 [[ "$(HOME="$TEMP_DIR/home" bash --login -c 'command -v s2d')" == "$TEMP_DIR/installed/s2d" ]]
 cat scripts/install.sh | HOME="$TEMP_DIR/home" sh -s -- --version "$CANDIDATE_VERSION" --release-api "$RELEASE_API" --install-dir "$TEMP_DIR/pinned"
 [[ "$("$TEMP_DIR/pinned/s2d" version --json)" == "{\"version\":\"$CANDIDATE_VERSION\"}" ]]
+# A download that stops early installs nothing: mid-script, and with the closing
+# call to main missing.
+INSTALLER_SIZE="$(wc -c <scripts/install.sh)"
+for cut in 200 $((INSTALLER_SIZE / 2)) $((INSTALLER_SIZE - 27)); do
+  head -c "$cut" scripts/install.sh | HOME="$TEMP_DIR/home" bash -s -- --release-api "$RELEASE_API" --install-dir "$TEMP_DIR/truncated" >/dev/null 2>&1 || true
+  [[ ! -e "$TEMP_DIR/truncated" ]] || { echo "A truncated installer ($cut bytes) created $TEMP_DIR/truncated" >&2; exit 1; }
+done
 cat scripts/install.sh | HOME="$TEMP_DIR/home" sh -s -- --version "v$CURRENT_VERSION" --release-api "$RELEASE_API" --install-dir "$TEMP_DIR/pinned-combined"
 [[ "$("$TEMP_DIR/pinned-combined/s2d" version --json)" == "{\"version\":\"$CURRENT_VERSION\"}" ]]
 if cat scripts/install.sh | HOME="$TEMP_DIR/home" sh -s -- --version "$SERVER_SERIES.0" --release-api "$RELEASE_API" --install-dir "$TEMP_DIR/pinned-server" 2> "$TEMP_DIR/pinned-server.err"; then

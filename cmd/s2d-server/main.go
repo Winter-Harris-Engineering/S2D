@@ -34,6 +34,7 @@ var (
 	newSetupToken  = appauth.NewToken
 	releaseClient  = releases.HTTPClient
 	releaseOutput  = io.Writer(os.Stdout)
+	setupOutput    = io.Writer(os.Stdout)
 )
 
 const usage = "usage: s2d-server [serve|version|backup <destination>|restore <source>|release-version [X.Y.Z]|release-asset <name> <X.Y.Z>]"
@@ -166,7 +167,8 @@ func selectRelease(ctx context.Context, client releases.Client, source releases.
 // prepareSetup returns the token that the first administrator setup request
 // must present, or an empty string when setup is already complete. Without a
 // configured token it generates one and writes it to the server log, which only
-// the host operator can read.
+// the host operator can read: in the JSON record for log tooling, then on a
+// plain line that is easy to copy.
 func prepareSetup(logger *slog.Logger, store *sqlite.Store, configured string) (string, error) {
 	required, err := setupRequired(store, context.Background())
 	if err != nil || !required {
@@ -181,6 +183,7 @@ func prepareSetup(logger *slog.Logger, store *sqlite.Store, configured string) (
 		return "", err
 	}
 	logger.Warn("first administrator setup is required; enter this one-time setup token on the setup page", "setup_token", token)
+	fmt.Fprintf(setupOutput, "S2D setup token: %s\n", token)
 	return token, nil
 }
 

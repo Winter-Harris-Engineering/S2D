@@ -75,10 +75,11 @@ func TestRunAndMain(t *testing.T) {
 }
 
 func TestPrepareSetup(t *testing.T) {
-	originalRequired, originalToken := setupRequired, newSetupToken
-	t.Cleanup(func() { setupRequired, newSetupToken = originalRequired, originalToken })
+	originalRequired, originalToken, originalOutput := setupRequired, newSetupToken, setupOutput
+	t.Cleanup(func() { setupRequired, newSetupToken, setupOutput = originalRequired, originalToken, originalOutput })
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	setupOutput = &logs
 	const preset = "preset-setup-token-123"
 
 	setupRequired = func(*sqlite.Store, context.Context) (bool, error) { return false, nil }
@@ -90,20 +91,24 @@ func TestPrepareSetup(t *testing.T) {
 	if token, err := prepareSetup(logger, nil, preset); token != preset || err != nil {
 		t.Fatalf("configured token=%q err=%v", token, err)
 	}
-	if strings.Contains(logs.String(), preset) {
-		t.Fatal("a configured setup token was written to the log")
+	if strings.Contains(logs.String(), preset) || strings.Contains(logs.String(), "S2D setup token:") {
+		t.Fatalf("a configured setup token was written to the log: %s", logs.String())
 	}
+	logs.Reset()
 
 	token, err := prepareSetup(logger, nil, "")
 	if err != nil || len(token) != 32 {
 		t.Fatalf("generated token=%q err=%v", token, err)
 	}
-	if !strings.Contains(logs.String(), `"setup_token":"`+token+`"`) {
-		t.Fatalf("generated token was not logged: %s", logs.String())
+	// The JSON record is unchanged for log tooling, and a plain line follows it.
+	lines := strings.Split(strings.TrimSuffix(logs.String(), "\n"), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], `"setup_token":"`+token+`"`) || lines[1] != "S2D setup token: "+token {
+		t.Fatalf("generated token log = %q", logs.String())
 	}
+	logs.Reset()
 
 	newSetupToken = func(int) (string, string, error) { return "", "", errors.New("entropy failure") }
-	if _, err := prepareSetup(logger, nil, ""); err == nil {
-		t.Fatal("token generation failure was ignored")
+	if _, err := prepareSetup(logger, nil, ""); err == nil || strings.Contains(logs.String(), "S2D setup token:") {
+		t.Fatalf("token generation failure err=%v log=%q", err, logs.String())
 	}
 }

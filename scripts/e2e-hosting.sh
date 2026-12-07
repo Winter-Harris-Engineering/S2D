@@ -56,7 +56,8 @@ fi
 test ! -e "$TEMP_DIR/invalid/compose.yaml"
 test ! -e "$TEMP_DIR/invalid/.env"
 
-(cd "$INSTALL" && printf 'https://s2d.example.com/\n' | bash "$ASSETS/setup-s2d.sh")
+# Install the way the README does: the setup script piped from the release.
+(cd "$INSTALL" && curl -fsSL "http://127.0.0.1:$ASSET_PORT/setup-s2d.sh" | bash -s -- https://s2d.example.com/)
 cmp "$ASSETS/compose.yaml" "$INSTALL/compose.yaml"
 cmp "$ASSETS/update-s2d.sh" "$INSTALL/update-s2d.sh"
 test -x "$INSTALL/update-s2d.sh"
@@ -84,6 +85,12 @@ curl --fail --silent --show-error "http://127.0.0.1:$S2D_HOST_PORT/api/v1/health
 SETUP_TOKEN="$(installed_compose logs --no-log-prefix s2d | jq -Rrn '[inputs | fromjson? | .setup_token // empty] | first // empty')"
 if [[ ! "$SETUP_TOKEN" =~ ^[A-Za-z0-9_-]{32}$ ]]; then
   echo 'docker compose logs s2d did not show a one-time setup token' >&2
+  exit 1
+fi
+SERVER_LOGS="$(installed_compose logs --no-log-prefix s2d)"
+if [[ "$(grep -F -A 1 '"setup_token"' <<<"$SERVER_LOGS" | tail -n 1)" != "S2D setup token: $SETUP_TOKEN" ||
+  "$(grep -c -F "$SETUP_TOKEN" <<<"$SERVER_LOGS")" != 2 ]]; then
+  echo 'docker compose logs s2d did not show the token on its own plain line' >&2
   exit 1
 fi
 SETUP_URL="http://127.0.0.1:$S2D_HOST_PORT/api/v1/setup"
