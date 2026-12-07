@@ -20,22 +20,25 @@ import (
 )
 
 // releaseFixture serves a GitHub Enterprise Server release API with a public
-// team/s2d, a private team/private, and an older team/current release.
+// team/s2d, a private team/private, and an older team/current release. Each
+// list also has a newer CLI release, which is never a server update.
 func releaseFixture(t *testing.T) (string, *http.Client) {
 	t.Helper()
 	var fixture *httptest.Server
 	fixture = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const cli = `{"tag_name":"cli-v100.0.0","assets":[{"name":"s2d-linux-amd64"}]}`
+		const compose = `[{"name":"compose.yaml"}]`
 		switch r.URL.Path {
-		case "/api/v3/repos/team/s2d/releases/latest":
-			fmt.Fprintf(w, `{"tag_name":"v99.0.0","html_url":%q}`, fixture.URL+"/team/s2d/releases/tag/v99.0.0")
-		case "/api/v3/repos/team/private/releases/latest":
+		case "/api/v3/repos/team/s2d/releases":
+			fmt.Fprintf(w, `[%s,{"tag_name":"v99.0.0","html_url":%q,"assets":%s}]`, cli, fixture.URL+"/team/s2d/releases/tag/v99.0.0", compose)
+		case "/api/v3/repos/team/private/releases":
 			if r.Header.Get("Authorization") != "Bearer release-token" {
 				http.NotFound(w, r)
 				return
 			}
-			fmt.Fprint(w, `{"tag_name":"v99.0.1"}`)
-		case "/api/v3/repos/team/current/releases/latest":
-			fmt.Fprint(w, `{"tag_name":"v0.0.1","html_url":"https://elsewhere.example/release"}`)
+			fmt.Fprintf(w, `[%s,{"tag_name":"v99.0.1","assets":%s}]`, cli, compose)
+		case "/api/v3/repos/team/current/releases":
+			fmt.Fprintf(w, `[%s,{"tag_name":"v0.0.1","html_url":"https://elsewhere.example/release","assets":%s}]`, cli, compose)
 		default:
 			http.NotFound(w, r)
 		}

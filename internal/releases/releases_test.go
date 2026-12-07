@@ -92,7 +92,9 @@ func TestClientReadsReleasesAndAssets(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
-		case "/api/v3/repos/team/s2d/releases/latest", "/api/v3/repos/team/s2d/releases/tags/v0.2.0":
+		case "/api/v3/repos/team/s2d/releases":
+			fmt.Fprintf(w, "[%s]", releaseJSON(source, "v0.2.0", source.API+"/releases/assets/7"))
+		case "/api/v3/repos/team/s2d/releases/tags/v0.2.0":
 			fmt.Fprint(w, releaseJSON(source, "v0.2.0", source.API+"/releases/assets/7"))
 		case "/api/v3/repos/team/s2d/releases/assets/7":
 			http.Redirect(w, r, "/signed/compose.yaml", http.StatusFound)
@@ -107,9 +109,9 @@ func TestClientReadsReleasesAndAssets(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
-	latest, err := client.Latest(ctx, source)
-	if err != nil || latest.Version != "0.2.0" || latest.URL != source.Repository+"/releases/tag/v0.2.0" {
-		t.Fatalf("latest = %+v, %v", latest, err)
+	newest, err := client.Newest(ctx, source)
+	if err != nil || newest.Version != "0.2.0" || newest.URL != source.Repository+"/releases/tag/v0.2.0" {
+		t.Fatalf("newest = %+v, %v", newest, err)
 	}
 	tagged, err := client.Tagged(ctx, source, "0.2.0")
 	if err != nil || tagged.Version != "0.2.0" {
@@ -186,8 +188,92 @@ func TestClientRejectsUnusableReleases(t *testing.T) {
 		t.Fatalf("mismatched tag error = %v", err)
 	}
 	offline := Client{HTTP: HTTPClient()}
-	if _, err := offline.Latest(ctx, Source{API: "https://127.0.0.1:1/repos/team/s2d"}); err == nil || !strings.Contains(err.Error(), "could not be reached") {
+	if _, err := offline.Newest(ctx, Source{API: "https://127.0.0.1:1/repos/team/s2d"}); err == nil || !strings.Contains(err.Error(), "could not be reached") {
 		t.Fatalf("unreachable source error = %v", err)
+	}
+}
+
+func TestNewestServerIgnoresOtherReleases(t *testing.T) {
+	compose := []asset{{Name: "compose.yaml"}}
+	cli := []asset{{Name: "s2d-linux-amd64"}, {Name: "SHA256SUMS"}}
+	items := []payload{
+		{Tag: "v0.1.0", Assets: append(append([]asset{}, cli...), compose...)},
+		{Tag: "v0.2.0", Assets: compose},
+		{Tag: "v0.10.0", Assets: compose},
+		{Tag: "cli-v9.0.0", Assets: append(append([]asset{}, cli...), compose...)},
+		{Tag: "v9.1.0", Assets: cli},
+		{Tag: "v9.2.0", Assets: compose, Draft: true},
+		{Tag: "v9.3.0", Assets: compose, Prerelease: true},
+		{Tag: "9.4.0", Assets: compose},
+		{Tag: "v9.05.0", Assets: compose},
+		{Tag: "v9.6.0-rc1", Assets: compose},
+		{Tag: "v0.9.0", Assets: compose},
+	}
+	if newest, version := newestServer(items); version != "0.10.0" || newest.Tag != "v0.10.0" {
+		t.Fatalf("newest server release = %q (%s)", version, newest.Tag)
+	}
+	if _, version := newestServer(items[3:8]); version != "" {
+		t.Fatalf("a CLI, draft, prerelease, or untagged release was selected: %s", version)
+	}
+}
+
+func TestNewestReadsEveryPage(t *testing.T) {
+	var source Source
+	pages := map[string]int{}
+	page := func(count int, last string) string {
+		items := make([]string, 0, count)
+		for index := 0; index < count; index++ {
+			items = append(items, fmt.Sprintf(`{"tag_name":"cli-v1.%d.0","assets":[{"name":"s2d-linux-amd64"}]}`, index))
+		}
+		if last != "" {
+			items[count-1] = last
+		}
+		return "[" + strings.Join(items, ",") + "]"
+	}
+	source, client := githubFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		repository := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v3/repos/team/"), "/releases")
+		if r.URL.Query().Get("per_page") != "100" {
+			http.Error(w, "unexpected page size", http.StatusBadRequest)
+			return
+		}
+		number := r.URL.Query().Get("page")
+		pages[repository]++
+		switch {
+		case repository == "s2d" && number == "1":
+			fmt.Fprint(w, page(100, releaseJSON(source, "v0.1.0", source.API+"/releases/assets/1")))
+		case repository == "s2d" && number == "2":
+			fmt.Fprint(w, page(3, releaseJSON(source, "v0.2.0", source.API+"/releases/assets/2")))
+		case repository == "endless":
+			fmt.Fprint(w, page(100, ""))
+		case repository == "empty":
+			fmt.Fprint(w, "[]")
+		case repository == "unreadable":
+			fmt.Fprint(w, `{"tag_name":"v1.0.0"}`)
+		case repository == "failing" && number == "2":
+			w.WriteHeader(http.StatusBadGateway)
+		case repository == "failing":
+			fmt.Fprint(w, page(100, ""))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	ctx := context.Background()
+	newest, err := client.Newest(ctx, source)
+	if err != nil || newest.Version != "0.2.0" || pages["s2d"] != 2 {
+		t.Fatalf("newest = %+v, %v after %d pages", newest, err, pages["s2d"])
+	}
+	at := func(repository string) Source {
+		moved := source
+		moved.API = strings.TrimSuffix(source.API, "/s2d") + "/" + repository
+		return moved
+	}
+	if _, err := client.Newest(ctx, at("endless")); err == nil || !strings.Contains(err.Error(), "no stable S2D server release") || pages["endless"] != maxListPages {
+		t.Fatalf("endless list = %v after %d pages", err, pages["endless"])
+	}
+	for repository, want := range map[string]string{"empty": "no stable S2D server release", "unreadable": "unreadable release list", "failing": "HTTP 502"} {
+		if _, err := client.Newest(ctx, at(repository)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s error = %v, want %q", repository, err, want)
+		}
 	}
 }
 

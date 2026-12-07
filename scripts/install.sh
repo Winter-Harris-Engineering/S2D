@@ -41,7 +41,7 @@ case "$(uname -m)" in
 esac
 ASSET="s2d-$PLATFORM-$ARCH"
 
-RELEASE_ENDPOINT="$(python3 - "$RELEASE_API" "$VERSION" <<'PY'
+RELEASE_BASE="$(python3 - "$RELEASE_API" "$VERSION" <<'PY'
 import ipaddress
 import re
 import sys
@@ -58,29 +58,81 @@ if parsed.username or parsed.password or parsed.query or parsed.fragment or not 
     raise SystemExit('release API must be an HTTPS /releases URL without credentials or query')
 if version and not re.fullmatch(r'v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
     raise SystemExit('version must be X.Y.Z')
-print(base.rstrip('/') + ('/tags/v' + version.lstrip('v') if version else '/latest'))
+print(base.rstrip('/'))
 PY
 )"
+VERSION="${VERSION#v}"
 
 mkdir -p -- "$INSTALL_DIR"
 INSTALL_DIR="$(cd "$INSTALL_DIR" && pwd -P)"
 TEMP_DIR="$(mktemp -d "$INSTALL_DIR/.s2d-install.XXXXXX")"
 trap 'rm -rf -- "$TEMP_DIR"' EXIT
-curl --fail --silent --show-error --max-time 30 --max-filesize 1048576 "$RELEASE_ENDPOINT" -o "$TEMP_DIR/release.json"
 
-mapfile -t RELEASE_INFO < <(python3 - "$RELEASE_API" "$TEMP_DIR/release.json" "$ASSET" "$VERSION" <<'PY'
+# Prints the HTTP status and saves the body, so a missing tag can be told apart.
+fetch_release_json() {
+  curl --silent --show-error --max-time 30 --max-filesize 8388608 --output "$2" --write-out '%{http_code}' "$1"
+}
+
+# CLI releases are tagged cli-vX.Y.Z. A vX.Y.Z release is a server release, and
+# counts only when it includes the CLI, as releases did before the two were
+# released separately. The list is not ordered by version, so read every page.
+RELEASE_FILES=()
+if [[ -z "$VERSION" ]]; then
+  for page in {1..10}; do
+    RELEASE_FILES+=("$TEMP_DIR/releases-$page.json")
+    STATUS="$(fetch_release_json "$RELEASE_BASE?per_page=100&page=$page" "${RELEASE_FILES[-1]}")"
+    [[ "$STATUS" == 200 ]] || { echo "Release list request returned HTTP $STATUS" >&2; exit 1; }
+    COUNT="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1], encoding="utf-8"))))' "${RELEASE_FILES[-1]}")"
+    [[ "$COUNT" == 100 ]] || break
+  done
+else
+  for tag in "cli-v$VERSION" "v$VERSION"; do
+    STATUS="$(fetch_release_json "$RELEASE_BASE/tags/$tag" "$TEMP_DIR/release.json")"
+    [[ "$STATUS" == 404 ]] || break
+  done
+  [[ "$STATUS" == 200 || "$STATUS" == 404 ]] || { echo "Release request returned HTTP $STATUS" >&2; exit 1; }
+  [[ "$STATUS" == 200 ]] || { echo "No CLI release $VERSION is published for this platform" >&2; exit 1; }
+  RELEASE_FILES=("$TEMP_DIR/release.json")
+fi
+
+mapfile -t RELEASE_INFO < <(python3 - "$RELEASE_API" "$ASSET" "$VERSION" "${RELEASE_FILES[@]}" <<'PY'
 import json
 import re
 import sys
 from urllib.parse import urlsplit
 
-base, path, binary, requested = sys.argv[1:]
-release = json.load(open(path, encoding='utf-8'))
-tag = release.get('tag_name', '')
-if release.get('draft') or release.get('prerelease') or not re.fullmatch(r'v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', tag):
-    raise SystemExit('release is not a stable s2d version')
-version = tag.lstrip('v')
-if requested and requested.lstrip('v') != version:
+base, binary, requested, *paths = sys.argv[1:]
+STABLE = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+
+def includes(release, name):
+    return any(item.get('name') == name for item in release.get('assets', []))
+
+def cli_version(release):
+    tag = release.get('tag_name', '')
+    match = re.fullmatch('cli-v' + STABLE, tag) or (re.fullmatch('v' + STABLE, tag) if includes(release, binary) else None)
+    if not match or release.get('draft') or release.get('prerelease'):
+        return None
+    return tuple(int(part) for part in match.groups())
+
+if requested:
+    release = json.load(open(paths[0], encoding='utf-8'))
+    if release.get('tag_name', '').startswith('v') and not includes(release, binary):
+        raise SystemExit('No CLI release ' + requested + ' is published for this platform')
+    if not cli_version(release):
+        raise SystemExit('release is not a stable s2d version')
+else:
+    candidates = []
+    for path in paths:
+        for release in json.load(open(path, encoding='utf-8')):
+            version = cli_version(release)
+            if version:
+                candidates.append((version, release.get('tag_name', '').startswith('cli-v'), release))
+    if not candidates:
+        raise SystemExit('no stable CLI release is published')
+    release = max(candidates, key=lambda candidate: candidate[:2])[2]
+tag = release['tag_name']
+version = '.'.join(map(str, cli_version(release)))
+if requested and requested != version:
     raise SystemExit('release tag does not match requested version')
 assets = release.get('assets', [])
 origin = urlsplit(base)

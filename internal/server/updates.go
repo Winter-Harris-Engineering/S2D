@@ -90,14 +90,15 @@ func (s *Server) checkUpdates(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.status(settings))
 }
 
-// runUpdateCheck records the newest release of the configured repository.
+// runUpdateCheck records the newest server release of the configured
+// repository. CLI releases are not server updates.
 func (s *Server) runUpdateCheck(ctx context.Context, settings core.UpdateSettings) error {
 	s.updates.check.Lock()
 	defer s.updates.check.Unlock()
 	source, client, err := releases.Open(settings, s.ssoKeyPath, s.releaseHTTP)
 	var release releases.Release
 	if err == nil {
-		release, err = client.Latest(ctx, source)
+		release, err = client.Newest(ctx, source)
 	}
 	s.updates.mu.Lock()
 	defer s.updates.mu.Unlock()

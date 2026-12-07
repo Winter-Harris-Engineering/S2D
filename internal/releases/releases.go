@@ -1,6 +1,10 @@
-// Package releases reads S2D releases from a repository on GitHub.com, GHE.com,
-// or GitHub Enterprise Server. The server's update check and the host update
-// script both read releases through it.
+// Package releases reads S2D server releases from a repository on GitHub.com,
+// GHE.com, or GitHub Enterprise Server. The server's update check and the host
+// update script both read releases through it.
+//
+// A repository publishes two products. Server releases are tagged vX.Y.Z and
+// include compose.yaml. CLI releases are tagged cli-vX.Y.Z and are never the
+// server's concern.
 package releases
 
 import (
@@ -22,8 +26,15 @@ import (
 
 const (
 	maxMetadataBytes = 1 << 20
+	maxListBytes     = 8 << 20
 	maxAssetBytes    = 1 << 20
 	maxRedirects     = 5
+	// The release list is not ordered by version, so Newest reads every page
+	// of GitHub's largest page size, up to maxListPages.
+	listPageSize = 100
+	maxListPages = 10
+	// serverAsset marks a server release; CLI releases do not include it.
+	serverAsset = "compose.yaml"
 )
 
 var (
@@ -143,6 +154,15 @@ type asset struct {
 	URL  string `json:"url"`
 }
 
+// payload is a release as the GitHub REST API describes it.
+type payload struct {
+	Tag        string  `json:"tag_name"`
+	Draft      bool    `json:"draft"`
+	Prerelease bool    `json:"prerelease"`
+	Page       string  `json:"html_url"`
+	Assets     []asset `json:"assets"`
+}
+
 // Client reads releases, with Token for a private repository.
 type Client struct {
 	HTTP  *http.Client
@@ -166,9 +186,63 @@ func Open(settings core.UpdateSettings, keyPath string, httpClient *http.Client)
 	return source, client, nil
 }
 
-// Latest returns the newest stable release.
-func (c Client) Latest(ctx context.Context, source Source) (Release, error) {
-	return c.release(ctx, source, source.API+"/releases/latest")
+// Newest returns the highest stable server release. It reads the release list
+// rather than GitHub's latest release, so a CLI release never counts.
+func (c Client) Newest(ctx context.Context, source Source) (Release, error) {
+	var items []payload
+	for page := 1; page <= maxListPages; page++ {
+		body, err := c.get(ctx, fmt.Sprintf("%s/releases?per_page=%d&page=%d", source.API, listPageSize, page), "application/vnd.github+json", maxListBytes)
+		if err != nil {
+			return Release{}, err
+		}
+		var batch []payload
+		if err := json.Unmarshal(body, &batch); err != nil {
+			return Release{}, errors.New("the release source returned an unreadable release list")
+		}
+		items = append(items, batch...)
+		if len(batch) < listPageSize {
+			break
+		}
+	}
+	newest, version := newestServer(items)
+	if version == "" {
+		return Release{}, errors.New("the release source has no stable S2D server release")
+	}
+	return newRelease(source, newest, version), nil
+}
+
+// newestServer picks the highest stable vX.Y.Z release that includes
+// compose.yaml, and returns an empty version when there is none.
+func newestServer(items []payload) (payload, string) {
+	var newest payload
+	newestVersion := ""
+	for _, item := range items {
+		version, err := ParseVersion(item.Tag)
+		if err != nil || !strings.HasPrefix(item.Tag, "v") || item.Draft || item.Prerelease || !item.hasAsset(serverAsset) {
+			continue
+		}
+		if newestVersion == "" || CompareVersions(version, newestVersion) > 0 {
+			newest, newestVersion = item, version
+		}
+	}
+	return newest, newestVersion
+}
+
+func (item payload) hasAsset(name string) bool {
+	for _, candidate := range item.Assets {
+		if candidate.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func newRelease(source Source, item payload, version string) Release {
+	release := Release{Version: version, assets: item.Assets}
+	if strings.HasPrefix(item.Page, source.Origin+"/") {
+		release.URL = item.Page
+	}
+	return release
 }
 
 // Tagged returns the release tagged vVERSION.
@@ -189,25 +263,15 @@ func (c Client) release(ctx context.Context, source Source, endpoint string) (Re
 	if err != nil {
 		return Release{}, err
 	}
-	var payload struct {
-		Tag        string  `json:"tag_name"`
-		Draft      bool    `json:"draft"`
-		Prerelease bool    `json:"prerelease"`
-		Page       string  `json:"html_url"`
-		Assets     []asset `json:"assets"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
+	var item payload
+	if err := json.Unmarshal(body, &item); err != nil {
 		return Release{}, errors.New("the release source returned an unreadable release")
 	}
-	version, err := ParseVersion(payload.Tag)
-	if err != nil || payload.Draft || payload.Prerelease {
-		return Release{}, fmt.Errorf("release %q is not a stable S2D version", payload.Tag)
+	version, err := ParseVersion(item.Tag)
+	if err != nil || item.Draft || item.Prerelease {
+		return Release{}, fmt.Errorf("release %q is not a stable S2D version", item.Tag)
 	}
-	release := Release{Version: version, assets: payload.Assets}
-	if strings.HasPrefix(payload.Page, source.Origin+"/") {
-		release.URL = payload.Page
-	}
-	return release, nil
+	return newRelease(source, item, version), nil
 }
 
 // Asset downloads a release asset through the repository API, which serves

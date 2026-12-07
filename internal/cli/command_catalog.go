@@ -77,7 +77,7 @@ var commandCatalog = map[string]commandSpec{
 		usage:    "update [options]",
 		summary:  "Check or install a checksum-verified standalone CLI release.",
 		options:  []commandOption{{"check", "bool", "", "Check availability without installing"}, {"version", "string", "", "Select a stable X.Y.Z or vX.Y.Z release; permits an explicit downgrade"}, {"release-api", "string", defaultReleaseAPI, "Release metadata base URL ending in /releases; HTTPS except loopback tests"}},
-		notes:    "No S2D login is required. Updates only the CLI executable. Latest never downgrades automatically. Windows replacement is deferred until this process exits; pending does not mean replacement has completed.",
+		notes:    "No S2D login is required. Updates only the CLI executable from CLI releases, which are released separately from the server. The newest release never downgrades automatically. Windows replacement is deferred until this process exits; pending does not mean replacement has completed.",
 		output:   `{"currentVersion":"…","targetVersion":"…","status":"checked|unchanged|updated|pending"}; currentVersion is the version when this invocation began.`,
 		examples: []string{"s2d update --check --json", "s2d update", "s2d update --version 0.1.0 --json"},
 	},

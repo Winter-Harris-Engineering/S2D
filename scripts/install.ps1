@@ -34,15 +34,62 @@ switch ($arch.ToUpperInvariant()) {
   default { throw "No s2d CLI release exists for Windows/$arch." }
 }
 
-$endpoint = $ReleaseApi.TrimEnd('/') + '/latest'
-if ($Version) { $endpoint = $ReleaseApi.TrimEnd('/') + '/tags/v' + $Version.TrimStart('v') }
-$release = Invoke-RestMethod -Uri $endpoint -Method Get -MaximumRedirection 0 -TimeoutSec 30
-$tag = [string]$release.tag_name
-if ($release.draft -or $release.prerelease -or $tag -notmatch '^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
-  throw 'Release is not a stable s2d version.'
+# CLI releases are tagged cli-vX.Y.Z. A vX.Y.Z release is a server release, and
+# counts only when it includes the CLI, as releases did before the two were
+# released separately.
+function Test-ReleaseAsset($Release, [string]$Name) {
+  return @($Release.assets | Where-Object { $_.name -eq $Name }).Count -gt 0
 }
-$targetVersion = $tag.TrimStart('v')
-if ($Version -and $Version.TrimStart('v') -ne $targetVersion) { throw 'Release tag does not match requested version.' }
+
+function Get-CliVersion($Release) {
+  $stable = '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+  $tag = [string]$Release.tag_name
+  if ($Release.draft -or $Release.prerelease) { return $null }
+  if ($tag -cmatch "^cli-v$stable$" -or ($tag -cmatch "^v$stable$" -and (Test-ReleaseAsset $Release $asset))) {
+    return [version]"$($Matches[1]).$($Matches[2]).$($Matches[3])"
+  }
+  return $null
+}
+
+function Get-ReleaseJson([string]$Uri) {
+  try { return Invoke-RestMethod -Uri $Uri -Method Get -MaximumRedirection 0 -TimeoutSec 30 }
+  catch {
+    if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) { return $null }
+    throw
+  }
+}
+
+$base = $ReleaseApi.TrimEnd('/')
+if ($Version) {
+  $Version = $Version.TrimStart('v')
+  $release = Get-ReleaseJson "$base/tags/cli-v$Version"
+  if (-not $release) { $release = Get-ReleaseJson "$base/tags/v$Version" }
+  if (-not $release -or (([string]$release.tag_name).StartsWith('v') -and -not (Test-ReleaseAsset $release $asset))) {
+    throw "No CLI release $Version is published for this platform."
+  }
+  $targetVersion = Get-CliVersion $release
+  if (-not $targetVersion) { throw 'Release is not a stable s2d version.' }
+} else {
+  # The list is not ordered by version, so read every page.
+  $release = $null
+  $targetVersion = $null
+  for ($page = 1; $page -le 10; $page++) {
+    # Windows PowerShell returns a JSON array as one object; unroll it.
+    $batch = @(Invoke-RestMethod -Uri "$base`?per_page=100&page=$page" -Method Get -MaximumRedirection 0 -TimeoutSec 30 | ForEach-Object { $_ })
+    foreach ($candidate in $batch) {
+      $candidateVersion = Get-CliVersion $candidate
+      if (-not $candidateVersion) { continue }
+      $newer = -not $targetVersion -or $candidateVersion -gt $targetVersion
+      $preferred = $candidateVersion -eq $targetVersion -and ([string]$candidate.tag_name).StartsWith('cli-v')
+      if ($newer -or $preferred) { $release, $targetVersion = $candidate, $candidateVersion }
+    }
+    if ($batch.Count -lt 100) { break }
+  }
+  if (-not $release) { throw 'No stable CLI release is published.' }
+}
+$tag = [string]$release.tag_name
+$targetVersion = [string]$targetVersion
+if ($Version -and $Version -ne $targetVersion) { throw 'Release tag does not match requested version.' }
 
 function Get-ReleaseAsset([string]$Name) {
   $matches = @($release.assets | Where-Object { $_.name -eq $Name })

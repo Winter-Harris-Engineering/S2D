@@ -26,6 +26,21 @@ import (
 const defaultReleaseAPI = "https://api.github.com/repos/Winter-Harris-Engineering/S2D/releases"
 const maxReleaseBinary = 128 << 20
 
+// The repository also publishes server releases, tagged vX.Y.Z. CLI releases
+// are tagged cli-vX.Y.Z; a vX.Y.Z release counts as a CLI release only when it
+// includes the CLI, as releases did before the two were released separately.
+const (
+	cliTagPrefix = "cli-v"
+	// The release list is not ordered by version, so the CLI reads every page
+	// of GitHub's largest page size, up to maxReleaseListPages.
+	releaseListPageSize = 100
+	maxReleaseListPages = 10
+	maxReleaseList      = 8 << 20
+	maxReleaseMetadata  = 1 << 20
+)
+
+var errReleaseNotFound = errors.New("HTTP 404 from release host")
+
 var (
 	updateGOOS       = runtime.GOOS
 	updateGOARCH     = runtime.GOARCH
@@ -63,19 +78,26 @@ func (runner *Runner) updateCommand(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	endpoint := base + "/latest"
 	if *version != "" {
 		if _, err := parseReleaseVersion(*version); err != nil {
 			return err
 		}
-		endpoint = base + "/tags/v" + strings.TrimPrefix(*version, "v")
+	}
+	assetName, err := releaseBinaryName(updateGOOS, updateGOARCH)
+	if err != nil {
+		return err
 	}
 	var release cliRelease
-	if err := runner.getReleaseJSON(ctx, endpoint, &release); err != nil {
+	if *version == "" {
+		release, err = runner.newestCLIRelease(ctx, base, assetName)
+	} else {
+		release, err = runner.taggedCLIRelease(ctx, base, strings.TrimPrefix(*version, "v"), assetName)
+	}
+	if err != nil {
 		return fmt.Errorf("read CLI release: %w", err)
 	}
-	targetVersion, err := parseReleaseVersion(release.Tag)
-	if err != nil || release.Draft || release.Prerelease {
+	targetVersion, ok := cliReleaseVersion(release, assetName)
+	if !ok || release.Draft || release.Prerelease {
 		return errors.New("release is not a stable s2d version")
 	}
 	if *version != "" && targetVersion != strings.TrimPrefix(*version, "v") {
@@ -86,17 +108,13 @@ func (runner *Runner) updateCommand(ctx context.Context, args []string) error {
 		return fmt.Errorf("current CLI version: %w", err)
 	}
 	if *version == "" && compareReleaseVersions(targetVersion, current) < 0 {
-		return fmt.Errorf("latest release %s is older than installed %s; use --version to select it explicitly", targetVersion, current)
+		return fmt.Errorf("newest CLI release %s is older than installed %s; use --version to select it explicitly", targetVersion, current)
 	}
 	if *check {
 		return runner.updateResult(*flags.Bool("json"), current, targetVersion, "checked", "Installed: %s\nAvailable: %s\n", current, targetVersion)
 	}
 	if targetVersion == current {
 		return runner.updateResult(*flags.Bool("json"), current, targetVersion, "unchanged", "s2d v%s is already installed\n", current)
-	}
-	assetName, err := releaseBinaryName(updateGOOS, updateGOARCH)
-	if err != nil {
-		return err
 	}
 	binaryURL, err := releaseAssetURL(base, release.Tag, release.Assets, assetName)
 	if err != nil {
@@ -166,6 +184,84 @@ func (runner *Runner) updateCommand(ctx context.Context, args []string) error {
 		return runner.updateResult(*flags.Bool("json"), current, targetVersion, "pending", "Verified s2d v%s; replacement will finish after this command exits\n", targetVersion)
 	}
 	return runner.updateResult(*flags.Bool("json"), current, targetVersion, "updated", "Updated s2d from v%s to v%s\n", current, targetVersion)
+}
+
+// newestCLIRelease returns the highest stable CLI release in the release list.
+func (runner *Runner) newestCLIRelease(ctx context.Context, base, assetName string) (cliRelease, error) {
+	var releases []cliRelease
+	for page := 1; page <= maxReleaseListPages; page++ {
+		var batch []cliRelease
+		if err := runner.getReleaseJSON(ctx, fmt.Sprintf("%s?per_page=%d&page=%d", base, releaseListPageSize, page), maxReleaseList, &batch); err != nil {
+			return cliRelease{}, err
+		}
+		releases = append(releases, batch...)
+		if len(batch) < releaseListPageSize {
+			break
+		}
+	}
+	newest, ok := selectCLIRelease(releases, assetName)
+	if !ok {
+		return cliRelease{}, errors.New("no stable CLI release is published")
+	}
+	return newest, nil
+}
+
+// selectCLIRelease picks the highest stable CLI release. When a version has
+// both tag forms, the cli-v release wins.
+func selectCLIRelease(releases []cliRelease, assetName string) (cliRelease, bool) {
+	var newest cliRelease
+	newestVersion := ""
+	for _, release := range releases {
+		version, ok := cliReleaseVersion(release, assetName)
+		if !ok || release.Draft || release.Prerelease {
+			continue
+		}
+		if newestVersion != "" {
+			comparison := compareReleaseVersions(version, newestVersion)
+			if comparison < 0 || (comparison == 0 && !strings.HasPrefix(release.Tag, cliTagPrefix)) {
+				continue
+			}
+		}
+		newest, newestVersion = release, version
+	}
+	return newest, newestVersion != ""
+}
+
+// taggedCLIRelease reads release cli-vVERSION, or else vVERSION when it
+// includes this platform's CLI.
+func (runner *Runner) taggedCLIRelease(ctx context.Context, base, version, assetName string) (cliRelease, error) {
+	var release cliRelease
+	err := runner.getReleaseJSON(ctx, base+"/tags/"+cliTagPrefix+version, maxReleaseMetadata, &release)
+	if !errors.Is(err, errReleaseNotFound) {
+		return release, err
+	}
+	err = runner.getReleaseJSON(ctx, base+"/tags/v"+version, maxReleaseMetadata, &release)
+	if errors.Is(err, errReleaseNotFound) || (err == nil && !hasReleaseAsset(release.Assets, assetName)) {
+		return cliRelease{}, fmt.Errorf("no CLI release %s is published for this platform", version)
+	}
+	return release, err
+}
+
+// cliReleaseVersion returns the version of a CLI release, and false for any
+// other release.
+func cliReleaseVersion(release cliRelease, assetName string) (string, bool) {
+	tag := release.Tag
+	if strings.HasPrefix(tag, cliTagPrefix) {
+		tag = strings.TrimPrefix(tag, "cli-")
+	} else if !strings.HasPrefix(tag, "v") || !hasReleaseAsset(release.Assets, assetName) {
+		return "", false
+	}
+	version, err := parseReleaseVersion(tag)
+	return version, err == nil
+}
+
+func hasReleaseAsset(assets []releaseAsset, name string) bool {
+	for _, asset := range assets {
+		if asset.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func releaseBinaryName(goos, goarch string) (string, error) {
@@ -243,8 +339,8 @@ func releaseAssetURL(base, tag string, assets []releaseAsset, name string) (stri
 	return result, nil
 }
 
-func (runner *Runner) getReleaseJSON(ctx context.Context, endpoint string, output any) error {
-	data, err := runner.getReleaseBytes(ctx, endpoint, 1<<20)
+func (runner *Runner) getReleaseJSON(ctx context.Context, endpoint string, maximum int64, output any) error {
+	data, err := runner.getReleaseBytes(ctx, endpoint, maximum)
 	if err != nil {
 		return err
 	}
@@ -273,6 +369,9 @@ func (runner *Runner) releaseResponse(ctx context.Context, endpoint string) (*ht
 	}
 	if response.StatusCode != http.StatusOK {
 		response.Body.Close()
+		if response.StatusCode == http.StatusNotFound {
+			return nil, errReleaseNotFound
+		}
 		return nil, fmt.Errorf("HTTP %d from release host", response.StatusCode)
 	}
 	return response, nil

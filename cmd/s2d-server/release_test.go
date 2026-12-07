@@ -34,13 +34,21 @@ func TestReleaseCommands(t *testing.T) {
 	var fixture *httptest.Server
 	fixture = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		api := fixture.URL + "/api/v3/repos/team/"
+		// Each list also has a newer CLI release, which is never a server release.
+		server := fmt.Sprintf(`{"tag_name":"v99.0.0","assets":[{"name":"compose.yaml","url":%q}]}`, api+"s2d/releases/assets/1")
+		old := `{"tag_name":"v0.0.1","assets":[{"name":"compose.yaml"}]}`
+		cli := `{"tag_name":"cli-v100.0.0","assets":[{"name":"s2d-linux-amd64"}]}`
 		switch r.URL.Path {
-		case "/api/v3/repos/team/s2d/releases/latest", "/api/v3/repos/team/s2d/releases/tags/v99.0.0":
-			fmt.Fprintf(w, `{"tag_name":"v99.0.0","assets":[{"name":"compose.yaml","url":%q}]}`, api+"s2d/releases/assets/1")
+		case "/api/v3/repos/team/s2d/releases":
+			fmt.Fprintf(w, "[%s,%s]", cli, server)
+		case "/api/v3/repos/team/s2d/releases/tags/v99.0.0":
+			fmt.Fprint(w, server)
 		case "/api/v3/repos/team/s2d/releases/assets/1":
 			fmt.Fprint(w, "services: {}\n")
-		case "/api/v3/repos/team/old/releases/latest", "/api/v3/repos/team/old/releases/tags/v0.0.1":
-			fmt.Fprint(w, `{"tag_name":"v0.0.1","assets":[]}`)
+		case "/api/v3/repos/team/old/releases":
+			fmt.Fprintf(w, "[%s,%s]", cli, old)
+		case "/api/v3/repos/team/old/releases/tags/v0.0.1":
+			fmt.Fprint(w, old)
 		default:
 			http.NotFound(w, r)
 		}
@@ -79,7 +87,7 @@ func TestReleaseCommands(t *testing.T) {
 
 	useRepository(fixture.URL + "/team/s2d")
 	if got := release(0, "release-version"); got != "99.0.0\n" {
-		t.Fatalf("latest version = %q", got)
+		t.Fatalf("newest server version = %q", got)
 	}
 	if got := release(0, "release-version", "99.0.0"); got != "99.0.0\n" {
 		t.Fatalf("named version = %q", got)
@@ -94,7 +102,7 @@ func TestReleaseCommands(t *testing.T) {
 	useRepository(fixture.URL + "/team/old")
 	release(1, "release-version")
 	if !strings.Contains(logs.String(), "is older than this server") {
-		t.Fatalf("an older latest release was not refused: %s", logs.String())
+		t.Fatalf("an older server release was not refused: %s", logs.String())
 	}
 	if got := release(0, "release-version", "0.0.1"); got != "0.0.1\n" {
 		t.Fatalf("explicit older version = %q", got)
