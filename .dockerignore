@@ -1,0 +1,15 @@
+.git
+.codex
+.env
+.env.*
+.aws
+bin
+coverage.out
+*.db*
+*.sso-key
+web/node_modules
+web/dist
+web/coverage
+web/.env*
+web/playwright-report
+web/test-results
