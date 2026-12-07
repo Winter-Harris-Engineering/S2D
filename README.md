@@ -7,25 +7,23 @@ S2D (Simple Software Development) is an easy-to-use project management web app a
 
 ## Run S2D
 
-Run the setup commands for your platform.
+In a new, empty folder, run the setup command for your platform.
 
 **Linux**
 
 ```bash
-curl -fsSL https://github.com/Winter-Harris-Engineering/S2D/releases/latest/download/setup-s2d.sh -o setup-s2d.sh &&
-  bash setup-s2d.sh
+curl -fsSL https://github.com/Winter-Harris-Engineering/S2D/releases/latest/download/setup-s2d.sh | bash
 ```
 
 **Windows PowerShell**
 
 ```powershell
-Invoke-WebRequest -UseBasicParsing https://github.com/Winter-Harris-Engineering/S2D/releases/latest/download/setup-s2d.ps1 -OutFile setup-s2d.ps1 -ErrorAction Stop
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-s2d.ps1
+irm https://github.com/Winter-Harris-Engineering/S2D/releases/latest/download/setup-s2d.ps1 | iex
 ```
 
 Enter your server hostname, such as `s2d.example.com`. The setup downloads the latest release's `compose.yaml` and saves `S2D_PUBLIC_URL` to `.env`. When it reports ready, run `docker compose up -d`.
 
-Set up your HTTPS reverse proxy to forward to `127.0.0.1:8080`, then open your HTTPS origin to create the first administrator. Setup asks for a one-time token: run `docker compose logs s2d` and copy the `setup_token` value. See the [NGINX example and hosting guide](docs/hosting.md), including the trusted proxy setting for per-client sign-in limits.
+Set up your HTTPS reverse proxy to forward to `127.0.0.1:8080`, then open your HTTPS origin to create the first administrator. Setup asks for a one-time token: run `docker compose logs s2d` and copy the token from the `S2D setup token:` line. See the [NGINX example and hosting guide](docs/hosting.md), including the trusted proxy setting for per-client sign-in limits.
 
 To update, run `./update-s2d.sh` in the same folder. **Administration → Updates** shows when a new server release is available.
 
@@ -36,15 +34,13 @@ The installers download the newest CLI release from [GitHub Releases](https://gi
 **Linux**
 
 ```bash
-curl -fsSL https://github.com/Winter-Harris-Engineering/S2D/releases/latest/download/install.sh -o install.sh &&
-  sh ./install.sh
+curl -fsSL https://github.com/Winter-Harris-Engineering/S2D/releases/latest/download/install.sh | bash
 ```
 
 **Windows PowerShell**
 
 ```powershell
-Invoke-WebRequest -UseBasicParsing https://github.com/Winter-Harris-Engineering/S2D/releases/latest/download/install.ps1 -OutFile install.ps1 -ErrorAction Stop
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+irm https://github.com/Winter-Harris-Engineering/S2D/releases/latest/download/install.ps1 | iex
 ```
 
 If the installer updates `PATH`, open a new terminal or refresh your current one to use the S2D CLI.

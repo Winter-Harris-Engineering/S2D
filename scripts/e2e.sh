@@ -71,6 +71,7 @@ if [[ "${S2D_E2E_SKIP_BUILD:-0}" != "1" ]]; then
 fi
 
 "$PROJECT_ROOT/scripts/e2e-cli-update.sh"
+"$PROJECT_ROOT/scripts/e2e-setup.sh"
 
 # The journey proves the token the server generates and logs, so a preset
 # S2D_SETUP_TOKEN from a developer's .env must not reach this server.
@@ -107,6 +108,13 @@ SETUP_TOKEN="$(node -e '
   }' "$SERVER_LOG")"
 if [[ ! "$SETUP_TOKEN" =~ ^[A-Za-z0-9_-]{32}$ ]]; then
   echo 's2d server did not log a one-time setup token' >&2
+  exit 1
+fi
+# A plain line after the JSON record repeats the token for copying, and no other
+# line contains it.
+if [[ "$(grep -F -A 1 '"setup_token"' "$SERVER_LOG" | tail -n 1)" != "S2D setup token: $SETUP_TOKEN" ||
+  "$(grep -c -F "$SETUP_TOKEN" "$SERVER_LOG")" != 2 ]]; then
+  echo 's2d server did not follow the setup token record with one plain token line' >&2
   exit 1
 fi
 

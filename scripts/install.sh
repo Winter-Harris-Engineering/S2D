@@ -1,9 +1,13 @@
 #!/bin/sh
-# The public one-liner runs through sh; the verified installer uses Bash.
+# The public one-liner pipes this script into a shell; the verified installer
+# uses Bash.
 exec bash -s -- "$@" <<'S2D_INSTALL_BASH'
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Everything runs from main, so a download that stops early runs nothing. The
+# body is not indented, so its Python here-documents keep their layout.
+main() {
 RELEASE_API="${S2D_RELEASE_API:-https://api.github.com/repos/Winter-Harris-Engineering/S2D/releases}"
 INSTALL_DIR="${S2D_INSTALL_DIR:-$HOME/.local/bin}"
 VERSION=""
@@ -200,4 +204,7 @@ PY
     echo "Added $INSTALL_DIR to $PROFILE. Open a new login shell to use s2d from any directory."
     ;;
 esac
+}
+
+main "$@"
 S2D_INSTALL_BASH

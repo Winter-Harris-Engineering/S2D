@@ -29,4 +29,16 @@ The CLI reads anonymous metadata from `https://api.github.com/repos/Winter-Harri
 
 Check the Actions run and each published release's assets. For a server release, also check the app GHCR tag and the published image platforms. Once the repository and package are public, verify that the GitHub latest API returns the newest server release, a clean Linux CLI installation, and an installation using the released Compose file with anonymous image pulls. Test Windows installation and deferred replacement before claiming those paths verified.
 
-The Linux installer runs under `sh` and hands its verified installation logic to Bash. It requires Bash, curl, Python 3, and `sha256sum`; it defaults to `~/.local/bin/s2d`. The Windows PowerShell installer defaults to `%LOCALAPPDATA%\s2d\bin\s2d.exe`. Both add their destination to persistent user PATH if needed. Open a new terminal after a PATH change. `--version`/`-Version` selects a pinned release. `s2d update --check` compares against the newest CLI release, `s2d update` installs it, and `s2d update --version X.Y.Z` permits an explicit downgrade. Linux replacement is atomic; Windows replacement completes after the running CLI exits and reports `pending` until then.
+The Linux installer runs under `sh` and hands its verified installation logic to Bash. It requires Bash, curl, Python 3, and `sha256sum`; it defaults to `~/.local/bin/s2d`. The Windows PowerShell installer defaults to `%LOCALAPPDATA%\s2d\bin\s2d.exe`. Both add their destination to persistent user PATH if needed. Open a new terminal after a PATH change. Run piped, as the README shows, the PowerShell installer also adds its destination to the current session's PATH. It does its work in its own scope, so the session's other variables and preferences stay unchanged, and a failure reports an error without closing the window.
+
+To install a specific version, or into another folder, pass the installer's options without saving it:
+
+```bash
+curl -fsSL https://github.com/Winter-Harris-Engineering/S2D/releases/latest/download/install.sh | bash -s -- --version X.Y.Z --install-dir ~/bin
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/Winter-Harris-Engineering/S2D/releases/latest/download/install.ps1))) -Version X.Y.Z -InstallDir C:\Tools\s2d
+```
+
+`--version`/`-Version` selects a pinned release. `s2d update --check` compares against the newest CLI release, `s2d update` installs it, and `s2d update --version X.Y.Z` permits an explicit downgrade. Linux replacement is atomic; Windows replacement completes after the running CLI exits and reports `pending` until then.

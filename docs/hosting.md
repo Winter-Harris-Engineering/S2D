@@ -2,7 +2,7 @@
 
 ## Start the application
 
-Use the [release setup commands](../README.md#run-s2d) on a Docker host. Setup downloads the latest release's Compose file, which pins the matching app image, and its update script. It saves the installation's HTTPS origin as `S2D_PUBLIC_URL` in `.env`. Use Compose in that folder. The backend binds to host loopback on port 8080 by default. If you set `S2D_HOST_PORT`, use the same port in your reverse proxy.
+Run the [release setup command](../README.md#run-s2d) in a new, empty folder on a Docker host. It runs the setup script without saving it and asks for the server hostname. To pass the hostname instead, for example from automation, run `curl -fsSL https://github.com/Winter-Harris-Engineering/S2D/releases/latest/download/setup-s2d.sh | bash -s -- s2d.example.com` on Linux or `& ([scriptblock]::Create((irm https://github.com/Winter-Harris-Engineering/S2D/releases/latest/download/setup-s2d.ps1))) s2d.example.com` in Windows PowerShell. Setup downloads the latest release's Compose file, which pins the matching app image, and its update script. It saves the installation's HTTPS origin as `S2D_PUBLIC_URL` in `.env`. Use Compose in that folder. The backend binds to host loopback on port 8080 by default. If you set `S2D_HOST_PORT`, use the same port in your reverse proxy.
 
 For NGINX on the same host, adapt the hostname and certificate paths.
 
@@ -22,7 +22,7 @@ server {
 }
 ```
 
-Open the HTTPS origin and create the first administrator. Setup asks for a one-time setup token. Run `docker compose logs s2d` in the installation folder and copy the `setup_token` value. The server prints a new token each time it starts until an administrator exists, and the token stops working once setup is complete. Anyone who can read the server logs can complete setup, so restrict log access to host operators. A firewall, VPN, or proxy allowlist during setup adds a further safeguard. Check `/api/v1/health` for the running version and `/api/v1/ready` for database readiness.
+Open the HTTPS origin and create the first administrator. Setup asks for a one-time setup token. Run `docker compose logs s2d` in the installation folder and copy the token from the `S2D setup token:` line. The server prints a new token each time it starts until an administrator exists, and the token stops working once setup is complete. Anyone who can read the server logs can complete setup, so restrict log access to host operators. A firewall, VPN, or proxy allowlist during setup adds a further safeguard. Check `/api/v1/health` for the running version and `/api/v1/ready` for database readiness.
 
 ### Rate limits behind a reverse proxy
 
