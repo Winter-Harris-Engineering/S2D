@@ -150,15 +150,15 @@ func runRelease(logger *slog.Logger, settings config.Config, args []string) int 
 	return 0
 }
 
-// selectRelease returns the named release, or the latest one unless it is
-// older than this server, which only an explicit version may install.
+// selectRelease returns the named server release, or the newest one unless it
+// is older than this server, which only an explicit version may install.
 func selectRelease(ctx context.Context, client releases.Client, source releases.Source, version []string) (releases.Release, error) {
 	if len(version) == 1 {
 		return client.Tagged(ctx, source, version[0])
 	}
-	release, err := client.Latest(ctx, source)
+	release, err := client.Newest(ctx, source)
 	if err == nil && releases.CompareVersions(release.Version, core.Version) < 0 {
-		return releases.Release{}, fmt.Errorf("the latest release %s is older than this server's %s; name the version to install it", release.Version, core.Version)
+		return releases.Release{}, fmt.Errorf("the newest server release %s is older than this server's %s; name the version to install it", release.Version, core.Version)
 	}
 	return release, err
 }

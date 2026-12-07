@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -148,16 +149,23 @@ func TestGitHubAssetRedirectBoundary(t *testing.T) {
 	}
 }
 
+// updateFixture serves a release list holding release, after any others, in
+// pages, and serves release by its tag or by alias.
 type updateFixture struct {
 	tag      string
+	alias    string
 	binary   []byte
 	checksum string
 	status   map[string]int
 	release  cliRelease
+	others   []cliRelease
+	list     string
 	server   *httptest.Server
 	base     string
 	requests []string
 }
+
+const fixtureReleases = "/api/v1/repos/test/s2d/releases"
 
 func newUpdateFixture(t *testing.T) *updateFixture {
 	t.Helper()
@@ -168,9 +176,9 @@ func newUpdateFixture(t *testing.T) *updateFixture {
 	previousVersion := core.Version
 	core.Version = "1.0.1"
 	t.Cleanup(func() { core.Version = previousVersion })
-	fixture := &updateFixture{tag: "v1.0.2", binary: []byte("#!/bin/sh\nprintf '{\"version\":\"1.0.2\"}\\n'\n"), status: map[string]int{}}
+	fixture := &updateFixture{tag: "cli-v1.0.2", binary: []byte("#!/bin/sh\nprintf '{\"version\":\"1.0.2\"}\\n'\n"), status: map[string]int{}}
 	fixture.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fixture.requests = append(fixture.requests, r.URL.Path)
+		fixture.requests = append(fixture.requests, r.URL.RequestURI())
 		if r.Header.Get("Authorization") != "" {
 			t.Error("release request leaked S2D bearer token")
 		}
@@ -178,22 +186,31 @@ func newUpdateFixture(t *testing.T) *updateFixture {
 			w.WriteHeader(status)
 			return
 		}
-		switch r.URL.Path {
-		case "/api/v1/repos/test/s2d/releases/latest", "/api/v1/repos/test/s2d/releases/tags/v1.0.2", "/api/v1/repos/test/s2d/releases/tags/v1.0.1", "/api/v1/repos/test/s2d/releases/tags/v1.0.0":
-			release := fixture.release
-			if release.Tag == "" {
-				release.Tag = fixture.tag
+		release := fixture.release
+		if release.Tag == "" {
+			release.Tag = fixture.tag
+		}
+		if release.Assets == nil {
+			release.Assets = []releaseAsset{
+				{Name: "s2d-linux-amd64", URL: fixture.server.URL + "/assets/cli"},
+				{Name: "SHA256SUMS", URL: fixture.server.URL + "/assets/sums"},
 			}
-			if release.Assets == nil {
-				release.Assets = []releaseAsset{
-					{Name: "s2d-linux-amd64", URL: fixture.server.URL + "/assets/cli"},
-					{Name: "SHA256SUMS", URL: fixture.server.URL + "/assets/sums"},
-				}
-			}
+		}
+		tag, tagged := strings.CutPrefix(r.URL.Path, fixtureReleases+"/tags/")
+		switch {
+		case r.URL.Path == fixtureReleases && fixture.list != "":
+			_, _ = io.WriteString(w, fixture.list)
+		case r.URL.Path == fixtureReleases:
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+			all := append(append([]cliRelease{}, fixture.others...), release)
+			start, end := min((page-1)*size, len(all)), min(page*size, len(all))
+			_ = json.NewEncoder(w).Encode(all[start:end])
+		case tagged && (tag == release.Tag || tag == fixture.alias):
 			_ = json.NewEncoder(w).Encode(release)
-		case "/assets/cli":
+		case r.URL.Path == "/assets/cli":
 			_, _ = w.Write(fixture.binary)
-		case "/assets/sums":
+		case r.URL.Path == "/assets/sums":
 			checksum := fixture.checksum
 			if checksum == "" {
 				sum := sha256.Sum256(fixture.binary)
@@ -204,7 +221,7 @@ func newUpdateFixture(t *testing.T) *updateFixture {
 			http.NotFound(w, r)
 		}
 	}))
-	fixture.base = fixture.server.URL + "/api/v1/repos/test/s2d/releases"
+	fixture.base = fixture.server.URL + fixtureReleases
 	t.Cleanup(fixture.server.Close)
 	return fixture
 }
@@ -337,21 +354,28 @@ func TestCLIUpdateMetadataAndArguments(t *testing.T) {
 	fixture.release.Prerelease = false
 	fixture.tag = "v1.0.0"
 	if err := runner.Run(ctx, base); err == nil || !strings.Contains(err.Error(), "older") {
-		t.Fatalf("latest downgrade: %v", err)
+		t.Fatalf("newest downgrade: %v", err)
 	}
+	fixture.alias = "cli-v1.0.2"
 	if err := runner.Run(ctx, append(append([]string{}, base...), "--version", "1.0.2")); err == nil || !strings.Contains(err.Error(), "does not match") {
 		t.Fatalf("tag mismatch: %v", err)
 	}
+	fixture.alias = ""
 	fixture.tag = "v1.0.1"
 	output.Reset()
 	if err := runner.Run(ctx, base); err != nil || !strings.Contains(output.String(), "already installed") {
 		t.Fatalf("no-op: %v, %q", err, output)
 	}
-	fixture.status["/api/v1/repos/test/s2d/releases/latest"] = 404
+	fixture.status[fixtureReleases] = 404
 	if err := runner.Run(ctx, base); err == nil || !strings.Contains(err.Error(), "HTTP 404") {
 		t.Fatalf("missing release: %v", err)
 	}
-	delete(fixture.status, "/api/v1/repos/test/s2d/releases/latest")
+	delete(fixture.status, fixtureReleases)
+	fixture.list = "{}"
+	if err := runner.Run(ctx, base); err == nil || !strings.Contains(err.Error(), "decode release") {
+		t.Fatalf("unreadable release list: %v", err)
+	}
+	fixture.list = ""
 	fixture.tag = "not a version"
 	if err := runner.Run(ctx, base); err == nil || !strings.Contains(err.Error(), "stable") {
 		t.Fatalf("invalid release: %v", err)
@@ -361,7 +385,7 @@ func TestCLIUpdateMetadataAndArguments(t *testing.T) {
 	if err := runner.Run(ctx, base); err == nil || !strings.Contains(err.Error(), "no CLI release") {
 		t.Fatalf("unsupported OS: %v", err)
 	}
-	updateGOOS = previousOS
+	updateGOOS = "linux"
 	previousVersion := core.Version
 	core.Version = "invalid"
 	if err := runner.Run(ctx, base); err == nil || !strings.Contains(err.Error(), "current CLI version") {
@@ -370,6 +394,103 @@ func TestCLIUpdateMetadataAndArguments(t *testing.T) {
 	core.Version = previousVersion
 	if err := runner.Run(ctx, append(append([]string{}, base...), "--not-a-flag")); err == nil {
 		t.Fatal("accepted unknown flag")
+	}
+}
+
+func TestSelectCLIRelease(t *testing.T) {
+	cli := []releaseAsset{{Name: "s2d-linux-amd64"}}
+	server := []releaseAsset{{Name: "compose.yaml"}}
+	mixed := []cliRelease{
+		{Tag: "v0.1.0", Assets: append(append([]releaseAsset{}, cli...), server...)},
+		{Tag: "cli-v0.1.2"},
+		{Tag: "v0.3.0", Assets: server},
+		{Tag: "cli-v0.1.1"},
+		{Tag: "cli-v0.1.4", Draft: true},
+		{Tag: "cli-v0.1.5", Prerelease: true},
+		{Tag: "cli-0.1.6"},
+		{Tag: "cli-v0.01.7"},
+		{Tag: "vv0.1.8", Assets: cli},
+		{Tag: "0.1.9", Assets: cli},
+	}
+	for _, check := range []struct {
+		want     string
+		releases []cliRelease
+	}{
+		{"cli-v0.1.2", mixed},
+		{"cli-v0.1.1", []cliRelease{{Tag: "cli-v0.1.1"}, {Tag: "v0.1.1", Assets: cli}}},
+		{"cli-v0.1.1", []cliRelease{{Tag: "v0.1.1", Assets: cli}, {Tag: "cli-v0.1.1"}}},
+		{"v0.1.1", []cliRelease{{Tag: "v0.1.1", Assets: cli}, {Tag: "v0.1.0", Assets: cli}}},
+		{"", mixed[4:]},
+		{"", []cliRelease{{Tag: "v0.3.0", Assets: server}}},
+		{"", nil},
+	} {
+		release, ok := selectCLIRelease(check.releases, "s2d-linux-amd64")
+		if release.Tag != check.want || ok != (check.want != "") {
+			t.Fatalf("selected %q, %v; want %q from %+v", release.Tag, ok, check.want, check.releases)
+		}
+	}
+}
+
+func TestCLIUpdateReadsEveryReleasePage(t *testing.T) {
+	ctx := context.Background()
+	fixture := newUpdateFixture(t)
+	for index := 0; index < 150; index++ {
+		fixture.others = append(fixture.others, cliRelease{Tag: fmt.Sprintf("v2.%d.0", index), Assets: []releaseAsset{{Name: "compose.yaml"}}})
+	}
+	runner, output, _ := fixtureRunner(t, fixture)
+	if err := runner.Run(ctx, []string{"update", "--check", "--release-api", fixture.base}); err != nil || !strings.Contains(output.String(), "Available: 1.0.2") {
+		t.Fatalf("check across pages: %v, %q", err, output)
+	}
+	if got, want := strings.Join(fixture.requests, " "), fixtureReleases+"?per_page=100&page=1 "+fixtureReleases+"?per_page=100&page=2"; got != want {
+		t.Fatalf("requests = %s", got)
+	}
+	// Reading stops after ten full pages.
+	fixture.others, fixture.requests = make([]cliRelease, 1000), nil
+	if err := runner.Run(ctx, []string{"update", "--check", "--release-api", fixture.base}); err == nil || !strings.Contains(err.Error(), "no stable CLI release") || len(fixture.requests) != maxReleaseListPages {
+		t.Fatalf("unbounded list: %v after %d requests", err, len(fixture.requests))
+	}
+}
+
+func TestCLIUpdatePinnedVersionTagForms(t *testing.T) {
+	ctx := context.Background()
+	fixture := newUpdateFixture(t)
+	runner, output, _ := fixtureRunner(t, fixture)
+	if err := runner.Run(ctx, []string{"update", "--check", "--version", "v1.0.2", "--release-api", fixture.base}); err != nil || !strings.Contains(output.String(), "Available: 1.0.2") || fixture.requests[0] != fixtureReleases+"/tags/cli-v1.0.2" || len(fixture.requests) != 1 {
+		t.Fatalf("CLI tag: %v, %q, %v", err, output, fixture.requests)
+	}
+	// Releases from before the split carry the CLI under vX.Y.Z.
+	fixture = newUpdateFixture(t)
+	fixture.tag = "v1.0.2"
+	runner, output, target := fixtureRunner(t, fixture)
+	if err := runner.Run(ctx, []string{"update", "--version", "1.0.2", "--release-api", fixture.base}); err != nil || !strings.Contains(output.String(), "Updated s2d from v1.0.1 to v1.0.2") {
+		t.Fatalf("server-tagged CLI: %v, %q", err, output)
+	}
+	if installed, _ := os.ReadFile(target); !bytes.Equal(installed, fixture.binary) || strings.Join(fixture.requests[:2], " ") != fixtureReleases+"/tags/cli-v1.0.2 "+fixtureReleases+"/tags/v1.0.2" {
+		t.Fatalf("server-tagged CLI install: %v", fixture.requests)
+	}
+	for _, check := range []struct {
+		name, version, want string
+		change              func(*updateFixture)
+	}{
+		{"unpublished", "1.0.9", "no CLI release 1.0.9 is published", func(*updateFixture) {}},
+		{"server release", "1.0.2", "no CLI release 1.0.2 is published", func(f *updateFixture) {
+			f.tag, f.release.Assets = "v1.0.2", []releaseAsset{{Name: "compose.yaml"}}
+		}},
+		{"prerelease", "1.0.2", "not a stable s2d version", func(f *updateFixture) { f.release.Prerelease = true }},
+		{"CLI tag failure", "1.0.2", "HTTP 503", func(f *updateFixture) { f.status[fixtureReleases+"/tags/cli-v1.0.2"] = 503 }},
+		{"server tag failure", "1.0.9", "HTTP 503", func(f *updateFixture) { f.status[fixtureReleases+"/tags/v1.0.9"] = 503 }},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			f := newUpdateFixture(t)
+			check.change(f)
+			r, _, path := fixtureRunner(t, f)
+			if err := r.Run(ctx, []string{"update", "--version", check.version, "--release-api", f.base}); err == nil || !strings.Contains(err.Error(), check.want) {
+				t.Fatalf("error = %v, want %q", err, check.want)
+			}
+			if data, _ := os.ReadFile(path); string(data) != "old binary" {
+				t.Fatal("a failed pinned update changed the installed CLI")
+			}
+		})
 	}
 }
 
@@ -471,7 +592,7 @@ func TestReleaseTransportLimits(t *testing.T) {
 	if _, err := runner.getReleaseBytes(context.Background(), server.URL+"/large", 10); err == nil {
 		t.Fatal("accepted oversized response")
 	}
-	if err := runner.getReleaseJSON(context.Background(), server.URL+"/bad", &cliRelease{}); err == nil {
+	if err := runner.getReleaseJSON(context.Background(), server.URL+"/bad", maxReleaseMetadata, &cliRelease{}); err == nil {
 		t.Fatal("accepted malformed JSON")
 	}
 	if _, err := runner.getReleaseBytes(context.Background(), server.URL+"/missing", 10); err == nil {

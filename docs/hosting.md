@@ -42,7 +42,7 @@ To update, run the update script in the installation folder on the Docker host:
 ./update-s2d.sh
 ```
 
-On Windows, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\update-s2d.ps1`. The script asks the running server for the newest release and backs up the database to `/data/s2d-before-VERSION-TIME.db` in the `s2d-data` volume. It saves your current Compose file as `compose.yaml.previous`, applies the release's Compose file, and waits until S2D is healthy. It keeps your `.env`. Add `--version X.Y.Z` (`-Version X.Y.Z` on Windows) to install a specific release; installing an older release requires it. Without access to the release repository, download the release's `compose.yaml` and run `./update-s2d.sh --compose-file PATH`.
+On Windows, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\update-s2d.ps1`. The script asks the running server for the newest server release, which ignores CLI releases, and backs up the database to `/data/s2d-before-VERSION-TIME.db` in the `s2d-data` volume. It saves your current Compose file as `compose.yaml.previous`, applies the release's Compose file, and waits until S2D is healthy. It keeps your `.env`. Add `--version X.Y.Z` (`-Version X.Y.Z` on Windows) to install a specific release; installing an older release requires it. Without access to the release repository, download the release's `compose.yaml` and run `./update-s2d.sh --compose-file PATH`.
 
 No S2D container has access to the Docker daemon. An update runs with the Docker permissions of the person who runs the script.
 
