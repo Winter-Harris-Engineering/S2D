@@ -1,0 +1,31 @@
+# Agentic Harnesses
+.codex/
+.claude/
+
+# Local configuration and data
+.env
+.env.*
+!.env.example
+.aws/
+*.db
+*.db-shm
+*.db-wal
+*.sso-key
+
+# Go
+bin/
+coverage.out
+
+# Web
+web/node_modules/
+web/dist/
+web/coverage/
+web/playwright-report/
+web/test-results/
+*.tsbuildinfo
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+*.swp
