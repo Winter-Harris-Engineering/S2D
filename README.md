@@ -53,6 +53,38 @@ s2d whoami
 
 Run `s2d update` to install a newer CLI release. See the [CLI Usage Guide](docs/cli-usage.md) and [release verification instructions](docs/cli-distribution.md#verify-releases).
 
+## Agent skill
+
+The [`s2d-project-management` skill](skills/s2d-project-management/SKILL.md) lets coding agents plan and track your development work in S2D through the CLI. It finds the right project, checks for duplicate issues, and records verification evidence before closing work. Install the CLI and sign in first, then add the skill to your agent.
+
+**Claude Code**
+
+```sh
+claude plugin install s2d-project-management --marketplace Winter-Harris-Engineering/S2D
+```
+
+**Codex**
+
+```sh
+codex plugin marketplace add Winter-Harris-Engineering/S2D
+codex plugin add s2d-project-management@s2d
+```
+
+**Gemini CLI**
+
+```sh
+gemini skills install https://github.com/Winter-Harris-Engineering/S2D.git --path skills/s2d-project-management
+```
+
+**Other agents, with the skills CLI or GitHub CLI**
+
+```sh
+npx skills add Winter-Harris-Engineering/S2D --skill s2d-project-management
+gh skill install Winter-Harris-Engineering/S2D s2d-project-management@skill-v0.1.0
+```
+
+Both ask which agents to install into, such as Claude Code, Codex, Gemini CLI, or GitHub Copilot, and install into the current project by default. See [agent skill releases](docs/cli-distribution.md#agent-skill-releases) for updates and pinned versions.
+
 ## Development
 
 Build and run the source checkout locally with Docker Compose. Replace `s2d.example.com` with your HTTPS hostname.

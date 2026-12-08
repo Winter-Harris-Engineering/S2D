@@ -58,12 +58,12 @@ Successful JSON commands write exactly one JSON value plus a newline to stdout, 
 | Issue comment | Original API envelope `{"comment":{…}}`, including comment ID, author and timestamp |
 | Label create | Original API envelope `{"label":{…}}` |
 | Milestone create/update | Original API envelope `{"milestone":{…}}`; use milestone listing for aggregated progress counts |
-| Issue/label/milestone delete | `{"deleted":true,"resource":"issue|label|milestone","projectId":"…","id":"…"}`; issues also include `number` |
+| Issue/label/milestone delete | `{"deleted":true,"resource":"issue\|label\|milestone","projectId":"…","id":"…"}`; issues also include `number` |
 | `server` | `{"server":"…","authenticated":false}`; selecting a server clears its saved login and active project |
 | `projects use` / `projects current` | `{"server":"…","organization":{…},"project":{…}}`; current uses null for both objects when unset |
 | `projects clear` | `{"server":"…","organization":null,"project":null}` |
 | `login` | `{"server":"…","authenticated":true}` after credentials are saved |
-| `update` | `{"currentVersion":"…","targetVersion":"…","status":"checked|unchanged|updated|pending"}` |
+| `update` | `{"currentVersion":"…","targetVersion":"…","status":"checked\|unchanged\|updated\|pending"}` |
 | `api` | Original API JSON, or `null` for HTTP 204; API collection cursors must be followed explicitly |
 
 Mutation JSON preserves every field returned by the server, including additional fields a newer server may introduce. It does not perform an extra read after writing. Existing read shapes stay compatible; consumers should tolerate additional object properties. A deletion acknowledgement appears only after the server accepts removal. `--json` never bypasses required confirmation or permissions.
