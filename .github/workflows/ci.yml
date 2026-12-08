@@ -171,12 +171,16 @@ jobs:
       contents: write
       packages: write
     env:
-      IMAGE: ghcr.io/winter-harris-engineering/s2d
       CANDIDATE: 127.0.0.1:5000/s2d
       VERSION: ${{ needs.version.outputs.server_version }}
       TAG: ${{ needs.version.outputs.server_tag }}
       PREVIOUS: ${{ needs.version.outputs.server_previous }}
     steps:
+      # The image is named after the repository that publishes it, so a fork
+      # publishes its own. GHCR requires lowercase names; this repository's
+      # image is ghcr.io/winter-harris-engineering/s2d.
+      - name: Name the image after this repository
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -213,7 +217,7 @@ jobs:
             registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
           curl --retry 10 --retry-connrefused --fail --silent --show-error http://127.0.0.1:5000/v2/
           docker buildx build --platform linux/amd64,linux/arm64 \
-            --label org.opencontainers.image.source=https://github.com/Winter-Harris-Engineering/S2D \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             -t "$CANDIDATE:$VERSION" --push .
       - name: Scan each image platform before publication

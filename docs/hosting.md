@@ -50,7 +50,7 @@ No S2D container has access to the Docker daemon. An update runs with the Docker
 
 The default release repository is `https://github.com/Winter-Harris-Engineering/S2D`. To follow a fork, enter its address under **Release repository**. It can be on GitHub.com, GHE.com, or GitHub Enterprise Server, such as `https://ghes.example.com/team/s2d`. For a private repository, save an **Access token** that can read the repository's releases, such as a fine-grained token with read-only Contents permission. The server stores the token encrypted with the key beside its database. It sends the token only to that repository's host and removes it when you choose a repository on another host.
 
-A fork's server releases must be tagged `vX.Y.Z` and publish `compose.yaml` and the update scripts, as this repository's release workflow does. If its images are in a private registry, run `docker login` for that registry on the host before updating. For GitHub Enterprise Server with a private certificate authority, make the CA certificate available in the container, for example by mounting it and setting `SSL_CERT_FILE`.
+A fork's server releases must be tagged `vX.Y.Z` and publish `compose.yaml` and the update scripts, as this repository's release workflow does. Run in a fork on GitHub.com, that workflow publishes the fork's images to its own GHCR package, `ghcr.io/OWNER/REPOSITORY` in lowercase, and the fork's `compose.yaml` pins them. If the fork's images are private, run `docker login` for their registry on the host before updating. For GitHub Enterprise Server with a private certificate authority, make the CA certificate available in the container, for example by mounting it and setting `SSL_CERT_FILE`.
 
 ### Recover from a failed update
 
