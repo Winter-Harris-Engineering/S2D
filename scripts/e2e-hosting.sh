@@ -89,7 +89,7 @@ if [[ ! "$SETUP_TOKEN" =~ ^[A-Za-z0-9_-]{32}$ ]]; then
 fi
 SERVER_LOGS="$(installed_compose logs --no-log-prefix s2d)"
 if [[ "$(grep -F -A 1 '"setup_token"' <<<"$SERVER_LOGS" | tail -n 1)" != "S2D setup token: $SETUP_TOKEN" ||
-  "$(grep -c -F "$SETUP_TOKEN" <<<"$SERVER_LOGS")" != 2 ]]; then
+  "$(grep -c -F -e "$SETUP_TOKEN" <<<"$SERVER_LOGS")" != 2 ]]; then
   echo 'docker compose logs s2d did not show the token on its own plain line' >&2
   exit 1
 fi

@@ -113,7 +113,7 @@ fi
 # A plain line after the JSON record repeats the token for copying, and no other
 # line contains it.
 if [[ "$(grep -F -A 1 '"setup_token"' "$SERVER_LOG" | tail -n 1)" != "S2D setup token: $SETUP_TOKEN" ||
-  "$(grep -c -F "$SETUP_TOKEN" "$SERVER_LOG")" != 2 ]]; then
+  "$(grep -c -F -e "$SETUP_TOKEN" "$SERVER_LOG")" != 2 ]]; then
   echo 's2d server did not follow the setup token record with one plain token line' >&2
   exit 1
 fi
