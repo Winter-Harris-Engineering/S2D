@@ -54,6 +54,7 @@ jobs:
       - run: |
           python3 scripts/check-release-version.py server
           python3 scripts/check-release-version.py cli
+          python3 scripts/check-release-version.py skill
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.4'
@@ -96,6 +97,10 @@ jobs:
       cli_version: ${{ steps.cli.outputs.version }}
       cli_tag: ${{ steps.cli.outputs.tag }}
       cli_previous: ${{ steps.cli.outputs.previous }}
+      skill_publish: ${{ steps.skill.outputs.publish }}
+      skill_version: ${{ steps.skill.outputs.version }}
+      skill_tag: ${{ steps.skill.outputs.tag }}
+      skill_previous: ${{ steps.skill.outputs.previous }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,9 +117,16 @@ jobs:
         run: |
           OUTPUT="$(python3 scripts/check-release-version.py cli --github-output)"
           echo "$OUTPUT" | tee -a "$GITHUB_OUTPUT"
+      - name: Select the agent skill release
+        id: skill
+        run: |
+          OUTPUT="$(python3 scripts/check-release-version.py skill --github-output)"
+          echo "$OUTPUT" | tee -a "$GITHUB_OUTPUT"
       - name: Report a merge that publishes nothing
-        if: steps.server.outputs.publish != 'true' && steps.cli.outputs.publish != 'true'
-        run: echo "::notice::The server and CLI versions are already released. Bump a product's version to publish it."
+        if: >-
+          steps.server.outputs.publish != 'true' && steps.cli.outputs.publish != 'true' &&
+          steps.skill.outputs.publish != 'true'
+        run: echo "::notice::The server, CLI, and skill versions are already released. Bump a product's version to publish it."
 
   release-cli:
     if: needs.version.outputs.cli_publish == 'true'
@@ -157,6 +169,35 @@ jobs:
           # latest unless told otherwise, so both commands say --latest=false.
           gh release create "$TAG" "$RUNNER_TEMP/s2d-cli-$VERSION"/* \
             --draft --latest=false --target "$GITHUB_SHA" --title "s2d CLI v$VERSION" \
+            --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}
+          gh release edit "$TAG" --draft=false --latest=false
+
+  release-skill:
+    if: needs.version.outputs.skill_publish == 'true'
+    needs: [version]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.skill_version }}
+      TAG: ${{ needs.version.outputs.skill_tag }}
+      PREVIOUS: ${{ needs.version.outputs.skill_previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Package the agent skill release
+        run: scripts/package-skill-release.sh "$VERSION" "$RUNNER_TEMP/s2d-skill-$VERSION"
+      - name: Publish the agent skill release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Like CLI releases, a skill release is never latest. gh skill install
+          # pins to this tag; Claude Code and Codex update when the marketplace
+          # version changes on main.
+          gh release create "$TAG" "$RUNNER_TEMP/s2d-skill-$VERSION"/* \
+            --draft --latest=false --target "$GITHUB_SHA" --title "s2d-project-management skill v$VERSION" \
             --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}
           gh release edit "$TAG" --draft=false --latest=false
 
@@ -285,8 +326,9 @@ jobs:
   verify-latest:
     if: >-
       !cancelled() &&
-      (needs.release-cli.result == 'success' || needs.release-server.result == 'success')
-    needs: [release-cli, release-server]
+      (needs.release-cli.result == 'success' || needs.release-server.result == 'success' ||
+       needs.release-skill.result == 'success')
+    needs: [release-cli, release-skill, release-server]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -299,7 +341,7 @@ jobs:
           set -o pipefail
           # The README links and server setup download from the latest release,
           # so it must be the newest stable server release: a vX.Y.Z release
-          # with compose.yaml. Re-mark it once if a CLI release took its place.
+          # with compose.yaml. Re-mark it once if a CLI or skill release took its place.
           NEWEST="$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[]
             | select(.draft == false and .prerelease == false)
             | select(.tag_name | test("^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$"))

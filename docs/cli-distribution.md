@@ -1,17 +1,18 @@
 # CLI release operations
 
-GitHub Releases publish the server and the standalone `s2d` CLI as separate releases, and `ghcr.io/winter-harris-engineering/s2d` publishes the server image. The web app shows when a server release is available, and host operators apply it with the release's update script. `s2d update` installs the newest CLI release.
+GitHub Releases publish the server, the standalone `s2d` CLI, and the `s2d-project-management` agent skill as separate releases, and `ghcr.io/winter-harris-engineering/s2d` publishes the server image. The web app shows when a server release is available, and host operators apply it with the release's update script. `s2d update` installs the newest CLI release.
 
 ## Release contract
 
-The server and the CLI each have their own version and releases:
+The server, the CLI, and the agent skill each have their own version and releases:
 
 - **Server releases** are tagged `vX.Y.Z`. The version is in `internal/core/version.go`, `web/package.json`, and both root version fields in `web/package-lock.json`. Assets are `compose.yaml`, which pins the matching `X.Y.Z` server image tag, `setup-s2d.sh`, `setup-s2d.ps1`, `update-s2d.sh`, `update-s2d.ps1`, the CLI installers `install.sh` and `install.ps1`, and `THIRD_PARTY_NOTICES.txt`. The newest server release is always the repository's latest release, so the README's `releases/latest/download/` links reach the setup scripts and installers.
 - **CLI releases** are tagged `cli-vX.Y.Z`. The version is in `internal/cli/version.go`. Assets are the Linux and Windows AMD64/ARM64 binaries, `SHA256SUMS`, and `THIRD_PARTY_NOTICES.txt`. A CLI release is never marked latest.
+- **Agent skill releases** are tagged `skill-vX.Y.Z`. The version is the `s2d-project-management` entry's `version` in `.claude-plugin/marketplace.json`, and the README's `gh skill install` command must name the same tag. Assets are `s2d-project-management.zip`, which holds the committed `skills/s2d-project-management/` folder, and `SHA256SUMS`. A skill release is never marked latest.
 
-Releases up to `v0.1.1` carried both products, so a `vX.Y.Z` release that includes the CLI binaries also counts as a CLI release.
+Releases up to `v0.1.1` carried both the server and the CLI, so a `vX.Y.Z` release that includes the CLI binaries also counts as a CLI release.
 
-To release a product, bump its version in the pull request. A successful push to `main` publishes each product whose version has no release yet, so one merge can release the server, the CLI, or both. A push that keeps both versions merges without publishing, and CI rejects a version below its product's newest release. Run `python3 scripts/check-release-version.py server` or `python3 scripts/check-release-version.py cli` to print a version and apply the same check. Release tags and assets are immutable in the normal workflow. Both clients use API `v1`, and a CLI release must work with the current server release.
+To release a product, bump its version in the pull request. A successful push to `main` publishes each product whose version has no release yet, so one merge can release any combination of the server, the CLI, and the skill. A push that keeps all three versions merges without publishing, and CI rejects a version below its product's newest release. Run `python3 scripts/check-release-version.py server`, `cli`, or `skill` to print a version and apply the same check. Release tags and assets are immutable in the normal workflow. Both clients use API `v1`, and a CLI release must work with the current server release.
 
 `THIRD_PARTY_NOTICES.txt` reproduces the licenses of the Go modules, Go standard library, and production web packages that the server, CLI, and web application distribute. `scripts/third-party-notices.py` generates it for each release, and the server image includes it at `/usr/share/doc/s2d/` and serves it as `/THIRD_PARTY_NOTICES.txt`. Run `make notices` to generate it locally.
 
@@ -42,3 +43,29 @@ curl -fsSL https://github.com/Winter-Harris-Engineering/S2D/releases/latest/down
 ```
 
 `--version`/`-Version` selects a pinned release. `s2d update --check` compares against the newest CLI release, `s2d update` installs it, and `s2d update --version X.Y.Z` permits an explicit downgrade. Linux replacement is atomic; Windows replacement completes after the running CLI exits and reports `pending` until then.
+
+## Agent skill releases
+
+The [README](../README.md#agent-skill) lists an install command for each supported agent. The skill lives in `skills/s2d-project-management/`, the location that every installer below discovers. Each installer resolves a version differently:
+
+| Installer | Installs from | Update |
+| --- | --- | --- |
+| Claude Code plugin, from `.claude-plugin/marketplace.json` | The default branch | `claude plugin marketplace update s2d`, then `claude plugin update s2d-project-management@s2d`; a new version arrives only when the marketplace `version` changes |
+| Codex plugin, from the same marketplace | The default branch | `codex plugin marketplace upgrade s2d`, then `codex plugin add s2d-project-management@s2d` again |
+| `gemini skills install` | The default branch | Run the install command again; it overwrites the installed copy |
+| `npx skills add` | The default branch | `npx skills update` |
+| `gh skill install` | The pinned `skill-vX.Y.Z` tag | Run the install command again with the newer tag |
+
+Without a pin, `gh skill install` uses the repository's latest release, which is the newest server release, so the README pins it to the skill release. Server releases up to `v0.1.2` have the skill in `.agents/skills/`, where `gh` looks only with `--allow-hidden-dirs`. `gh skill update` skips pinned skills.
+
+To install a specific skill release with another installer, name its tag:
+
+```sh
+claude plugin marketplace add Winter-Harris-Engineering/S2D#skill-vX.Y.Z
+codex plugin marketplace add Winter-Harris-Engineering/S2D --ref skill-vX.Y.Z
+npx skills add https://github.com/Winter-Harris-Engineering/S2D/tree/skill-vX.Y.Z/skills/s2d-project-management
+```
+
+After the test and security jobs pass, the skill release job packages the skill with `scripts/package-skill-release.sh` and publishes it without marking it latest. Each release attaches `s2d-project-management.zip` for installers that take an uploaded skill folder. Check it against the release's `SHA256SUMS`.
+
+Validate a changed skill before merging: `claude plugin validate .` checks the marketplace, `gh skill publish --dry-run` checks the skill against the Agent Skills specification, and `go test ./internal/cli/` confirms that the skill's command reference indexes every CLI command and option. Do not run `gh skill publish` without `--dry-run`: it would create a release outside the release workflow.

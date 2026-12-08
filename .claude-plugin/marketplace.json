@@ -1,0 +1,25 @@
+{
+  "name": "s2d",
+  "description": "Agent skills for S2D, the Simple Software Development project manager.",
+  "owner": {
+    "name": "Winter Harris Engineering",
+    "url": "https://github.com/Winter-Harris-Engineering"
+  },
+  "plugins": [
+    {
+      "name": "s2d-project-management",
+      "source": "./skills/s2d-project-management",
+      "skills": ["./"],
+      "version": "0.1.0",
+      "description": "Plan, track, triage, and report software work in an S2D project through the s2d CLI or its JSON API.",
+      "author": {
+        "name": "Winter Harris Engineering"
+      },
+      "homepage": "https://github.com/Winter-Harris-Engineering/S2D#agent-skill",
+      "repository": "https://github.com/Winter-Harris-Engineering/S2D",
+      "license": "MIT",
+      "keywords": ["s2d", "project-management", "issues", "milestones", "cli"],
+      "category": "productivity"
+    }
+  ]
+}
