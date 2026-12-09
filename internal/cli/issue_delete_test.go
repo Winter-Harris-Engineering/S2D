@@ -16,6 +16,11 @@ func TestIssueDeleteRequiresConfirmationAndTargetsNumber(t *testing.T) {
 		case "/api/v1/projects/p/work-items":
 			writePlanningItems(w)
 		case "/api/v1/projects/p/work-items/by-number/1":
+			// The CLI reads the issue by number, then deletes that number.
+			if r.Method == http.MethodGet {
+				writePlanningItem(w)
+				return
+			}
 			if r.Method != http.MethodDelete {
 				t.Errorf("method=%s", r.Method)
 			}
@@ -64,8 +69,12 @@ func TestIssueDeleteServerDenial(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/projects":
 			writePlanningProject(w)
-		case "/api/v1/projects/p/work-items":
-			writePlanningItems(w)
+		case "/api/v1/projects/p/work-items/by-number/1":
+			if r.Method == http.MethodGet {
+				writePlanningItem(w)
+				return
+			}
+			w.WriteHeader(http.StatusForbidden)
 		default:
 			w.WriteHeader(http.StatusForbidden)
 		}

@@ -219,8 +219,8 @@ func TestCommentBodyFile(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/projects":
 			writePlanningProject(w)
-		case "/api/v1/projects/p/work-items":
-			writePlanningItems(w)
+		case "/api/v1/projects/p/work-items/by-number/1":
+			writePlanningItem(w)
 		case "/api/v1/projects/p/work-items/i/comments":
 			var body struct {
 				Body string `json:"body"`

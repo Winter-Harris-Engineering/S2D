@@ -14,6 +14,74 @@ type WorkItemChanges struct {
 	LabelIDs        []string
 }
 
+// WorkItemPatch changes only the fields it sets; nil fields keep their current
+// values. An empty string clears an optional text or reference, ClearDueAt
+// removes the due date, and an empty LabelIDs removes every label.
+type WorkItemPatch struct {
+	Title           *string
+	Description     *string
+	AcceptanceNotes *string
+	Status          *WorkItemStatus
+	Priority        *WorkItemPriority
+	AssigneeID      *string
+	MilestoneID     *string
+	DueAt           *time.Time
+	ClearDueAt      bool
+	LabelIDs        *[]string
+	// IfVersion, when positive, applies the patch only if the issue is still
+	// at that version.
+	IfVersion int64
+}
+
+// Apply returns the issue's fields with the patch applied.
+func (patch WorkItemPatch) Apply(item WorkItem) WorkItemChanges {
+	changes := WorkItemChanges{Title: item.Title, Description: item.Description, AcceptanceNotes: item.AcceptanceNotes,
+		Status: item.Status, Priority: item.Priority, AssigneeID: item.AssigneeID, MilestoneID: item.MilestoneID,
+		DueAt: item.DueAt, LabelIDs: make([]string, len(item.Labels))}
+	for index, label := range item.Labels {
+		changes.LabelIDs[index] = label.ID
+	}
+	setString(&changes.Title, patch.Title)
+	setString(&changes.Description, patch.Description)
+	setString(&changes.AcceptanceNotes, patch.AcceptanceNotes)
+	setString(&changes.AssigneeID, patch.AssigneeID)
+	setString(&changes.MilestoneID, patch.MilestoneID)
+	if patch.Status != nil {
+		changes.Status = *patch.Status
+	}
+	if patch.Priority != nil {
+		changes.Priority = *patch.Priority
+	}
+	if patch.DueAt != nil || patch.ClearDueAt {
+		changes.DueAt = patch.DueAt
+	}
+	if patch.LabelIDs != nil {
+		changes.LabelIDs = *patch.LabelIDs
+	}
+	return changes
+}
+
+func setString(field *string, value *string) {
+	if value != nil {
+		*field = *value
+	}
+}
+
+// IssueMilestone names an issue's milestone in issue responses.
+type IssueMilestone struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Closed bool   `json:"closed"`
+}
+
+// IssueAssignee names an issue's assignee with the user fields that project
+// readers already see on comments and activity.
+type IssueAssignee struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	Email       string `json:"email"`
+}
+
 type ProjectLabel struct {
 	ID        string    `json:"id"`
 	ProjectID string    `json:"projectId"`

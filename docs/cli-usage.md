@@ -33,15 +33,52 @@ s2d milestones create --project control-plane --title v1 --json
 s2d issues create --project control-plane --title "Ship the first milestone" --acceptance-notes "All checks pass" --milestone v1 --labels feature --priority high --json
 ```
 
-`s2d api <get|post|patch|put|delete> <path> [--data JSON]` uses the same configured server, scoped token, and `/api/v1` endpoints as the web app. It emits JSON on stdout (including `null` for a successful empty response) and JSON errors on stderr. Paths are relative to `/api/v1`, such as `projects/PROJECT_ID/members`; it will not send credentials to an arbitrary URL. A leading slash is optional, but Git Bash on Windows rewrites an argument that starts with `/` into a file path, so write paths without one. Use ordinary, permission-scoped accounts for agents and scripts.
+Find work with filters. They combine with each other and with `--status` and `--query`, and apply to the whole project before paging:
+
+```bash
+s2d issues list --project control-plane --label feature --milestone v1 --json
+s2d issues list --project control-plane --assignee me --priority high --due overdue
+s2d issues list --project control-plane --label none --milestone none --assignee unassigned
+```
+
+`--label` takes a label name or ID, `--milestone` a milestone title or ID, and both accept `none`. `--assignee` takes a project member's email or ID, `me`, or `unassigned`. `--priority` is `low`, `medium`, `high`, or `urgent`, and `--due` is `overdue` or `upcoming`, judged by your local calendar day; done issues are left out. An unknown label, milestone, or assignee fails instead of listing nothing. `--label` requires S2D server 0.2.0 or later: an older server ignores it, so the CLI fails with `--label requires S2D server 0.2.0 or later` instead.
+
+`s2d api <get|post|patch|put|delete> <path> [--data JSON | --data-file <path>]` uses the same configured server, scoped token, and `/api/v1` endpoints as the web app. It emits JSON on stdout (including `null` for a successful empty response) and JSON errors on stderr. Paths are relative to `/api/v1`, such as `projects/PROJECT_ID/members`; it will not send credentials to an arbitrary URL. A leading slash is optional, but Git Bash on Windows rewrites an argument that starts with `/` into a file path, so write paths without one. Use ordinary, permission-scoped accounts for agents and scripts.
 `server` accepts a bare host/IP, an optional port, or an explicit HTTP(S) origin and verifies a compatible s2d API through its health identity. Bare loopback hosts and private IPs try the native development endpoint (`http://<host>:8080`) first; public hosts try standard HTTPS first. An explicit origin selects that endpoint. `login` then opens that same server in a browser, asks the signed-in user to approve a short code, and stores the resulting token in the operating system’s `s2d` configuration directory with mode `0600`. Use `s2d login --no-browser` for headless or remote environments. Project creation requires an organization available through direct membership, team membership, or administrator access.
 
-Issue commands accept a project name, slug or ID, or an optional active project; `issues show` includes planning fields, discussion, and durable activity; `issues update` preserves fields that are not explicitly supplied; `issues comment` contributes to the shared discussion; and `--assignee none`, `--milestone none`, `--labels none`, or `--due none` clear optional fields. Issue due dates accept `YYYY-MM-DD` or RFC3339; date-only values use noon UTC. Empty strings clear descriptions and acceptance notes. `issues comment --body-file <path>` reads a UTF-8 file for multiline text instead of relying on shell quoting; it cannot be combined with `--body`.
+Issue commands accept a project name, slug or ID, or an optional active project, and find an issue by its number with one request. `issues show` includes planning fields, discussion, and durable activity; `issues comment` contributes to the shared discussion; and `--assignee none`, `--milestone none`, `--labels none`, or `--due none` clear optional fields. `--assignee me` selects you on `issues create`, `issues update`, and `issues list`. Issue due dates accept `YYYY-MM-DD` or RFC3339; date-only values use noon UTC. Empty strings clear descriptions and acceptance notes.
+
+`issues update` sends only the fields you give, so a change someone else made to another field after you last read the issue stays. Every issue has a `version`, shown by `issues show --json`, that rises with each change. When you rewrite text based on an earlier read, pass that read's version with `--if-version`: if anyone changed the issue since, nothing is written and the command fails, naming the current version (with `--json`, the error has status 409). Read the issue again, then retry. With a server before 0.2.0, which replaces every field, `issues update` sends the whole issue as it read it, and `--if-version` fails with `--if-version requires S2D server 0.2.0 or later`.
+
+```bash
+s2d issues show --project control-plane --number 12 --json    # note item.version, such as 4
+s2d issues update --project control-plane --number 12 --description-file revised.md --if-version 4 --json
+```
 
 Every operational command accepts `--json`, including writes, `server`, `login`, and `update`; `s2d api` already emits JSON and accepts the flag for consistency. Human output remains the default for other commands. `--help` and `s2d help <command>` work without configuration or network access at root, group, and leaf levels. Leaf help lists actual flags, defaults, requirements, allowed values, clearing behavior, examples, and its JSON result shape. Permanent issue removal is available to project editors, owners, and administrators through `issues delete --project <project> --number <number> --confirm`; it removes comments and activity, writes an audit event, and never reuses the issue number. Verify the exact target before using it.
 
 `labels` and `milestones` use the same explicit or active project scope. Labels can be listed, created with a six-digit hex color, or deleted by name/ID. Milestones can be listed, created, updated, closed/reopened with `--closed` or `--closed=false`, and deleted by title/ID. `--due YYYY-MM-DD` or RFC3339 sets a milestone target (date-only values use noon UTC); `--due none` clears it. Milestone lists provide whole-project progress counts; create/update results do not recalculate those counts. Deleting a label or milestone removes that reference from existing issues, so use these commands deliberately. `s2d api` remains available for structured JSON workflows.
 
+
+## Long text from a file or standard input
+
+Text with backticks, `$`, quotes, or several lines is hard to pass safely as a shell argument, and Windows limits a whole command line to 32,767 characters. Read it from a file instead, or pass `-` to read standard input:
+
+```bash
+s2d issues create --project control-plane --title "Plan the release" --description-file plan.md --acceptance-notes-file checks.md --json
+generate-notes | s2d issues update --project control-plane --number 12 --acceptance-notes-file - --json
+s2d issues comment --project control-plane --number 12 --body-file evidence.md --json
+s2d api post projects/PROJECT_ID/work-items --data-file issue.json
+```
+
+| Flag | Commands | Limit |
+| --- | --- | --- |
+| `--description-file`, `--acceptance-notes-file` | `issues create`, `issues update` | 10,000 bytes each |
+| `--description-file` | `projects create`, `milestones create`, `milestones update` | 2,000 bytes |
+| `--body-file` | `issues comment` | 5,000 bytes |
+| `--data-file` | `api post`, `api patch`, `api put` | 1 MiB |
+
+The file must be UTF-8. The CLI removes a leading UTF-8 byte-order mark and converts CRLF line endings to LF, so text from Windows editors matches text typed in the web app. A file flag fails before any request when the file is missing, empty or blank, over the limit (the error names both sizes), UTF-16, not UTF-8, or contains a NUL byte. Windows PowerShell 5.1 writes UTF-16 for `>` and `Out-File` by default; use `Out-File -Encoding utf8` or `Set-Content -Encoding utf8` instead. It also pipes text to programs as ASCII, replacing other characters with `?`, unless you first run `$OutputEncoding = [Text.UTF8Encoding]::new($false)`; reading a file avoids this. A file flag cannot be combined with its inline flag, and only one flag in a command can read standard input. To clear a field, pass the inline flag an empty string, such as `--description ""`; an empty file or pipe never clears one.
 
 ## JSON contract
 
@@ -54,7 +91,7 @@ Successful JSON commands write exactly one JSON value plus a newline to stdout, 
 | Organization/project/issue/label/milestone lists | Array of complete objects; `[]` when empty; follows all pages |
 | `issues show` | `{"item":{…},"activity":[…],"comments":[…]}` |
 | Project create | Original API envelope `{"project":{…}}` |
-| Issue create/update | Original API envelope `{"item":{…}}` |
+| Issue create/update | Original API envelope `{"item":{…}}`, including `version`, and `milestone` and `assignee` summaries when set on server 0.2.0 or later; a stale `--if-version` fails with status 409 |
 | Issue comment | Original API envelope `{"comment":{…}}`, including comment ID, author and timestamp |
 | Label create | Original API envelope `{"label":{…}}` |
 | Milestone create/update | Original API envelope `{"milestone":{…}}`; use milestone listing for aggregated progress counts |

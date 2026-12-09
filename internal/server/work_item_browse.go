@@ -3,7 +3,9 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -49,11 +51,32 @@ func (s *Server) deleteWorkItemByNumber(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// workItemListParameters are the query parameters the work-item list accepts.
+var workItemListParameters = []string{"q", "limit", "cursor", "status", "priority", "assignee", "milestone", "label", "due", "today"}
+
+// knownWorkItemParameters refuses a parameter the list does not recognize, so a
+// misspelled or unsupported filter cannot silently return every issue.
+func knownWorkItemParameters(w http.ResponseWriter, r *http.Request) bool {
+	var unknown []string
+	for name := range r.URL.Query() {
+		if !slices.Contains(workItemListParameters, name) {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) == 0 {
+		return true
+	}
+	slices.Sort(unknown)
+	writeProblem(w, http.StatusBadRequest, fmt.Sprintf("unknown query parameter %q; the work-item list accepts %s", unknown[0], strings.Join(workItemListParameters, ", ")))
+	return false
+}
+
 func filterWorkItems(w http.ResponseWriter, r *http.Request, items []core.WorkItem) ([]core.WorkItem, bool) {
 	status := core.WorkItemStatus(r.URL.Query().Get("status"))
 	priority := core.WorkItemPriority(r.URL.Query().Get("priority"))
 	assignee := r.URL.Query().Get("assignee")
 	milestone := r.URL.Query().Get("milestone")
+	label := r.URL.Query().Get("label")
 	due := r.URL.Query().Get("due")
 	if status != "" && !status.Valid() {
 		writeProblem(w, http.StatusBadRequest, "status is invalid")
@@ -86,6 +109,9 @@ func filterWorkItems(w http.ResponseWriter, r *http.Request, items []core.WorkIt
 		if milestone != "" && (milestone == "none" && item.MilestoneID != "" || milestone != "none" && item.MilestoneID != milestone) {
 			continue
 		}
+		if label != "" && (label == "none" && len(item.Labels) != 0 || label != "none" && !hasLabel(item, label)) {
+			continue
+		}
 		if due != "" {
 			if item.Status == core.WorkItemDone || item.DueAt == nil {
 				continue
@@ -98,4 +124,8 @@ func filterWorkItems(w http.ResponseWriter, r *http.Request, items []core.WorkIt
 		filtered = append(filtered, item)
 	}
 	return filtered, true
+}
+
+func hasLabel(item core.WorkItem, labelID string) bool {
+	return slices.ContainsFunc(item.Labels, func(label core.ProjectLabel) bool { return label.ID == labelID })
 }

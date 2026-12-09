@@ -2,6 +2,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    // The problem response, including extension members such as a conflict's current item.
+    public readonly problem: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -34,8 +36,8 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     console.debug('[S2D web] API response', details);
   }
   if (!response.ok) {
-    const problem = (await response.json().catch(() => ({}))) as { detail?: string };
-    throw new ApiError(problem.detail ?? `Request failed (${response.status})`, response.status);
+    const problem = (await response.json().catch(() => ({}))) as Record<string, unknown> & { detail?: string };
+    throw new ApiError(problem.detail ?? `Request failed (${response.status})`, response.status, problem);
   }
   if (response.status === 204) return undefined as T;
   return (response.json() as Promise<T>).catch((error: unknown) => {

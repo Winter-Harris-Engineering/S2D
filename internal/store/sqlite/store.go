@@ -52,6 +52,9 @@ var githubSSOMigration string
 //go:embed migrations/012_update_settings.sql
 var updateSettingsMigration string
 
+//go:embed migrations/013_work_item_versions.sql
+var workItemVersionsMigration string
+
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
@@ -264,7 +267,7 @@ func (s *Store) UpdateUser(ctx context.Context, id string, role core.Role, disab
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
 			return core.User{}, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE work_items SET assignee_id = NULL, updated_at = ? WHERE assignee_id = ?`, s.now().Unix(), id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE work_items SET assignee_id = NULL, updated_at = ?, version = version + 1 WHERE assignee_id = ?`, s.now().Unix(), id); err != nil {
 			return core.User{}, err
 		}
 	}
@@ -633,7 +636,7 @@ func (s *Store) finalizeOrganizationExit(ctx context.Context, tx *sql.Tx, organi
 			return core.ErrOwnerMembershipRequired
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE work_items SET assignee_id = NULL, updated_at = ?
+	if _, err := tx.ExecContext(ctx, `UPDATE work_items SET assignee_id = NULL, updated_at = ?, version = version + 1
 		WHERE assignee_id = ? AND project_id IN (SELECT id FROM projects WHERE organization_id = ?)`, s.now().Unix(), userID, organizationID); err != nil {
 		return err
 	}
@@ -1209,7 +1212,7 @@ func scanProjectMembers(rows *sql.Rows) ([]core.ProjectMember, error) {
 }
 
 func clearIneligibleAssignments(ctx context.Context, tx *sql.Tx, userID, projectID string, now int64) error {
-	query := `UPDATE work_items SET assignee_id = NULL, updated_at = ?
+	query := `UPDATE work_items SET assignee_id = NULL, updated_at = ?, version = version + 1
 		WHERE assignee_id IS NOT NULL
 		AND (? = '' OR assignee_id = ?)
 		AND (? = '' OR project_id = ?)

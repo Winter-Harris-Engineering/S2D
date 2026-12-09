@@ -118,7 +118,7 @@ func (authorizedErrorBackend) CreateWorkItemDetailed(context.Context, string, st
 	return core.WorkItem{}, errors.New("database failure")
 }
 
-func (authorizedErrorBackend) UpdateWorkItemDetailed(context.Context, string, string, string, core.WorkItemChanges) (core.WorkItem, error) {
+func (authorizedErrorBackend) UpdateWorkItemDetailed(context.Context, string, string, string, core.WorkItemPatch) (core.WorkItem, error) {
 	return core.WorkItem{}, errors.New("database failure")
 }
 

@@ -10,6 +10,11 @@ import (
 
 func TestCollectPagesAndIssueResolution(t *testing.T) {
 	runner, config, _ := planningRunner(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/projects/p1/work-items/by-number/101" {
+			// One request finds an issue however deep it is in the project.
+			_ = json.NewEncoder(w).Encode(map[string]any{"item": map[string]any{"id": "two", "number": 101, "title": "Deep issue"}})
+			return
+		}
 		if r.URL.Query().Get("limit") != "100" {
 			t.Errorf("limit=%q", r.URL.Query().Get("limit"))
 		}
@@ -25,7 +30,6 @@ func TestCollectPagesAndIssueResolution(t *testing.T) {
 			if r.URL.Query().Get("q") != "Deep" {
 				t.Errorf("query=%q", r.URL.Query().Get("q"))
 			}
-		case "/api/v1/projects/p1/work-items":
 		default:
 			http.NotFound(w, r)
 			return
@@ -43,7 +47,7 @@ func TestCollectPagesAndIssueResolution(t *testing.T) {
 	if projects, err := runner.listProjects(ctx, config); err != nil || len(projects) != 2 {
 		t.Fatalf("projects=%v err=%v", projects, err)
 	}
-	issues, err := runner.listIssuesFiltered(ctx, config, "p2", "Deep")
+	issues, err := collectPages[issueSummary](ctx, runner, config, "/api/v1/projects/p2/work-items", "items", url.Values{"q": {"Deep"}})
 	if err != nil || len(issues) != 2 || issues[1].Number != 101 {
 		t.Fatalf("issues=%v err=%v", issues, err)
 	}

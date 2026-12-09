@@ -34,6 +34,10 @@ func writePlanningItems(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"id": "i", "number": 1, "title": "Issue", "status": "ready", "priority": "high"}}})
 }
 
+func writePlanningItem(w http.ResponseWriter) {
+	_ = json.NewEncoder(w).Encode(map[string]any{"item": map[string]any{"id": "i", "number": 1, "title": "Issue", "status": "ready", "priority": "high", "version": 1}})
+}
+
 func TestPlanningHelpersAndErrors(t *testing.T) {
 	ctx := context.Background()
 	t.Run("milestone empty", func(t *testing.T) {
@@ -84,8 +88,8 @@ func TestPlanningHelpersAndErrors(t *testing.T) {
 			switch r.URL.Path {
 			case "/api/v1/projects":
 				writePlanningProject(w)
-			case "/api/v1/projects/p/work-items":
-				writePlanningItems(w)
+			case "/api/v1/projects/p/work-items/by-number/1":
+				writePlanningItem(w)
 			default:
 				http.Error(w, "failed", http.StatusInternalServerError)
 			}
@@ -172,9 +176,6 @@ func TestIssueListFiltersAndNewFailurePaths(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "#1") {
 		t.Fatalf("filtered output=%q", out.String())
-	}
-	if _, err := runner.listIssuesFiltered(ctx, config, "p", "Issue"); err != nil {
-		t.Fatal(err)
 	}
 	if err := runner.Run(ctx, []string{"issues", "list", "--project", "project", "--status", "invalid"}); err == nil {
 		t.Fatal("invalid status accepted")

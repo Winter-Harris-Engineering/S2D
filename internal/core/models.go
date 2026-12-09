@@ -118,12 +118,17 @@ type WorkItem struct {
 	Status          WorkItemStatus   `json:"status"`
 	Priority        WorkItemPriority `json:"priority"`
 	AssigneeID      string           `json:"assigneeId,omitempty"`
+	Assignee        *IssueAssignee   `json:"assignee,omitempty"`
 	MilestoneID     string           `json:"milestoneId,omitempty"`
+	Milestone       *IssueMilestone  `json:"milestone,omitempty"`
 	DueAt           *time.Time       `json:"dueAt,omitempty"`
 	Labels          []ProjectLabel   `json:"labels"`
 	CreatorID       string           `json:"creatorId"`
 	CreatedAt       time.Time        `json:"createdAt"`
 	UpdatedAt       time.Time        `json:"updatedAt"`
+	// Version starts at 1 and rises by one with every change to the issue's
+	// fields or labels. A conditional update names the version it read.
+	Version int64 `json:"version"`
 }
 
 type WorkItemActivity struct {

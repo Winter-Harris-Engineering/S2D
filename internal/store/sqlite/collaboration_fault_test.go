@@ -11,10 +11,18 @@ import (
 	"s2d/internal/core"
 )
 
-var detailedColumns = []string{"id", "project_id", "number", "title", "description", "status", "priority", "assignee_id", "creator_id", "created_at", "updated_at", "acceptance_notes", "due_at", "milestone_id"}
+var detailedColumns = []string{"id", "project_id", "number", "title", "description", "status", "priority", "assignee_id", "creator_id", "created_at", "updated_at", "acceptance_notes", "due_at", "milestone_id", "version", "milestone_title", "milestone_closed", "assignee_name", "assignee_email"}
 
 func detailedRow() *sqlmock.Rows {
-	return sqlmock.NewRows(detailedColumns).AddRow("i", "p", 1, "Title", "Description", "ready", "high", nil, "u", 1, 2, "Accept", nil, nil)
+	return sqlmock.NewRows(detailedColumns).AddRow("i", "p", 1, "Title", "Description", "ready", "high", nil, "u", 1, 2, "Accept", nil, nil, 1, nil, nil, nil, nil)
+}
+
+// fullPatch sets every field, as a client that sends the whole issue does.
+func fullPatch(changes core.WorkItemChanges) core.WorkItemPatch {
+	labels := append([]string{}, changes.LabelIDs...)
+	return core.WorkItemPatch{Title: &changes.Title, Description: &changes.Description, AcceptanceNotes: &changes.AcceptanceNotes,
+		Status: &changes.Status, Priority: &changes.Priority, AssigneeID: &changes.AssigneeID, MilestoneID: &changes.MilestoneID,
+		DueAt: changes.DueAt, ClearDueAt: changes.DueAt == nil, LabelIDs: &labels}
 }
 
 func TestCollaborationQueryFaults(t *testing.T) {

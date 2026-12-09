@@ -1,12 +1,12 @@
 import { MantineProvider } from '@mantine/core';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from '../../api';
+import { api, ApiError } from '../../api';
 import type { ProjectLabel, ProjectMilestone, WorkItemComment } from '../../extendedTypes';
 import type { ProjectMember, WorkItem, WorkItemActivity } from '../../types';
 import { WorkItemDialog } from './WorkItemDialog';
 
-vi.mock('../../api', () => ({ api: vi.fn(), jsonBody: (value: unknown) => ({ body: JSON.stringify(value) }) }));
+vi.mock('../../api', async (importOriginal) => ({ ...await importOriginal<typeof import('../../api')>(), api: vi.fn() }));
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));
 vi.mock('@mantine/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@mantine/core')>();
@@ -21,12 +21,21 @@ const user = { id: 'user-1', displayName: 'Alex', email: 'alex@example.com', rol
 const members: ProjectMember[] = [{ user, role: 'owner', createdAt: timestamp }];
 const label: ProjectLabel = { id: 'label-1', projectId: 'project-1', name: 'backend', color: '#7950f2', createdAt: timestamp };
 const milestone: ProjectMilestone = { id: 'milestone-1', projectId: 'project-1', title: 'Beta', description: '', closed: false, openCount: 1, doneCount: 0, createdAt: timestamp };
-const item: WorkItem = { id: 'item-1', projectId: 'project-1', number: 1, title: 'Build API', description: 'Endpoints', acceptanceNotes: 'All tests pass', status: 'backlog', priority: 'high', assigneeId: user.id, milestoneId: milestone.id, dueAt: timestamp, labels: [label], creatorId: user.id, createdAt: timestamp, updatedAt: timestamp };
+const item: WorkItem = { id: 'item-1', projectId: 'project-1', number: 1, title: 'Build API', description: 'Endpoints', acceptanceNotes: 'All tests pass', status: 'backlog', priority: 'high', assigneeId: user.id, milestoneId: milestone.id, dueAt: timestamp, labels: [label], creatorId: user.id, createdAt: timestamp, updatedAt: timestamp, version: 1 };
 const activity: WorkItemActivity[] = [{ id: 'activity-1', workItemId: item.id, actor: user, action: 'updated', detail: 'Updated priority', createdAt: timestamp }];
 const comment: WorkItemComment = { id: 'comment-1', workItemId: item.id, author: user, body: 'Looks good', createdAt: timestamp };
 
-function renderDialog() {
-  return render(<MantineProvider><WorkItemDialog opened projectID="project-1" members={members} labels={[label]} milestones={[milestone]} currentUserID={user.id} isAdmin={false} item={item} canEdit onClose={vi.fn()} onSaved={vi.fn(async () => {})} /></MantineProvider>);
+function renderDialog(onSaved = vi.fn(async () => {}), shown: WorkItem | null = item) {
+  return render(<MantineProvider><WorkItemDialog opened projectID="project-1" members={members} labels={[label]} milestones={[milestone]} currentUserID={user.id} isAdmin={false} item={shown ?? undefined} canEdit onClose={vi.fn()} onSaved={onSaved} /></MantineProvider>);
+}
+
+// patches lists the bodies of the PATCH requests sent so far.
+function patches() {
+  return apiMock.mock.calls.filter(([, options]) => options?.method === 'PATCH').map(([, options]) => JSON.parse(String(options!.body)));
+}
+
+function conflict(current: WorkItem) {
+  return new ApiError('issue #1 is at version 2, not 1', 409, { status: 409, item: current });
 }
 
 describe('WorkItemDialog', () => {
@@ -67,5 +76,105 @@ describe('WorkItemDialog', () => {
     expect(await within(dialog).findByText('Comment denied')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByLabelText('Delete comment by Alex'));
     expect(await within(dialog).findByText('Delete denied')).toBeInTheDocument();
+  });
+
+  it('sends only the changed fields with the version it read', async () => {
+    const onSaved = vi.fn(async () => {});
+    renderDialog(onSaved);
+    const dialog = await screen.findByRole('dialog', { name: 'Issue #1' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save issue' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(patches()).toEqual([]);
+    fireEvent.change(within(dialog).getByLabelText('Description'), { target: { value: 'Endpoints and docs' } });
+    fireEvent.change(within(dialog).getByLabelText('Due date'), { target: { value: '' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save issue' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
+    expect(patches()).toEqual([{ description: 'Endpoints and docs', dueAt: '', ifVersion: 1 }]);
+  });
+
+  it('saves again on top of changes to other fields', async () => {
+    const onSaved = vi.fn(async () => {});
+    // Someone else changed the status and, to the same value, the description.
+    const current: WorkItem = { ...item, status: 'done', description: 'Endpoints and docs', version: 2 };
+    apiMock.mockImplementation(async (path, options) => {
+      if (options?.method === 'PATCH' && patches().length === 1) throw conflict(current);
+      return path.endsWith('/activity') ? { activity } as never : path.endsWith('/comments') ? { comments: [] } as never : undefined as never;
+    });
+    renderDialog(onSaved);
+    const dialog = await screen.findByRole('dialog', { name: 'Issue #1' });
+    fireEvent.change(within(dialog).getByLabelText(/^Title/), { target: { value: 'Build the API' } });
+    fireEvent.change(within(dialog).getByLabelText('Description'), { target: { value: 'Endpoints and docs' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save issue' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(patches()).toEqual([
+      { title: 'Build the API', description: 'Endpoints and docs', ifVersion: 1 },
+      { title: 'Build the API', description: 'Endpoints and docs', ifVersion: 2 },
+    ]);
+  });
+
+  it('keeps the draft when someone changed the same fields, then overwrites or discards', async () => {
+    const onSaved = vi.fn(async () => {});
+    const current: WorkItem = { ...item, title: 'Their title', description: 'Their description', labels: [], version: 2 };
+    let conflicts = 2;
+    apiMock.mockImplementation(async (path, options) => {
+      if (options?.method === 'PATCH' && conflicts > 0) {
+        conflicts -= 1;
+        throw conflict(current);
+      }
+      return path.endsWith('/activity') ? { activity } as never : path.endsWith('/comments') ? { comments: [] } as never : undefined as never;
+    });
+    renderDialog(onSaved);
+    const dialog = await screen.findByRole('dialog', { name: 'Issue #1' });
+    fireEvent.change(within(dialog).getByLabelText(/^Title/), { target: { value: 'My title' } });
+    fireEvent.change(within(dialog).getByLabelText('Description'), { target: { value: 'My description' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save issue' }));
+    expect(await within(dialog).findByText('Title and Description changed since you opened it. Your draft is kept.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Description')).toHaveValue('My description');
+    expect(within(dialog).getByRole('button', { name: 'Save issue' })).toBeDisabled();
+
+    // Overwrite keeps their label change: only the fields this person changed are sent.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Overwrite with my changes' }));
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect(patches()[1]).toEqual({ title: 'My title', description: 'My description', ifVersion: 2 });
+    expect(await within(dialog).findByText(/changed since you opened it/)).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Discard my changes' }));
+    expect(within(dialog).queryByText(/changed since you opened it/)).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Description')).toHaveValue('Their description');
+    fireEvent.change(within(dialog).getByLabelText('Acceptance notes'), { target: { value: 'Reviewed' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save issue' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(patches()[2]).toEqual({ acceptanceNotes: 'Reviewed', ifVersion: 2 });
+  });
+
+  it('names a single conflicting field and reports other failures', async () => {
+    const current: WorkItem = { ...item, priority: 'low', version: 2 };
+    const failures: unknown[] = [conflict(current), new ApiError('priority must be low, medium, high, or urgent', 400), 'unexpected'];
+    apiMock.mockImplementation(async (path, options) => {
+      if (options?.method === 'PATCH') throw failures.shift();
+      return path.endsWith('/activity') ? { activity } as never : path.endsWith('/comments') ? { comments: [] } as never : undefined as never;
+    });
+    renderDialog();
+    const dialog = await screen.findByRole('dialog', { name: 'Issue #1' });
+    fireEvent.change(within(dialog).getByLabelText('Priority'), { target: { value: 'urgent' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save issue' }));
+    expect(await within(dialog).findByText('Priority changed since you opened it. Your draft is kept.')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Overwrite with my changes' }));
+    expect(await within(dialog).findByText('priority must be low, medium, high, or urgent')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save issue' }));
+    expect(await within(dialog).findByText('Unable to save issue')).toBeInTheDocument();
+  });
+
+  it('creates an issue with every field', async () => {
+    const onSaved = vi.fn(async () => {});
+    renderDialog(onSaved, null);
+    const dialog = await screen.findByRole('dialog', { name: 'New issue' });
+    fireEvent.change(within(dialog).getByLabelText(/^Title/), { target: { value: 'Plan release' } });
+    fireEvent.change(within(dialog).getByLabelText('Due date'), { target: { value: '2026-11-01' } });
+    fireEvent.change(within(dialog).getByLabelText('Assignee'), { target: { value: user.id } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const [, options] = apiMock.mock.calls.find(([, request]) => request?.method === 'POST')!;
+    expect(JSON.parse(String(options!.body))).toEqual({ title: 'Plan release', description: '', acceptanceNotes: '', status: 'backlog', priority: 'medium', assigneeId: user.id, milestoneId: '', labelIds: [], dueAt: '2026-11-01T12:00:00.000Z' });
   });
 });

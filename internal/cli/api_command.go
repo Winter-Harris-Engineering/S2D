@@ -40,11 +40,20 @@ func (runner *Runner) apiCommand(ctx context.Context, args []string) error {
 		return &APIError{Detail: err.Error()}
 	}
 	var body any
-	if data := flags.String("data"); data != nil && flagWasSet(flags.FlagSet, "data") {
-		if !json.Valid([]byte(*data)) {
-			return &APIError{Detail: "--data must be valid JSON"}
+	if data := flags.String("data"); data != nil {
+		if err := runner.readTextFiles(flags, textSource{"data", "data-file", apiBodyLimit, false}); err != nil {
+			return &APIError{Detail: err.Error()}
 		}
-		body = json.RawMessage(*data)
+		if flagWasSet(flags.FlagSet, "data") && !json.Valid([]byte(*data)) {
+			name := "--data"
+			if flagWasSet(flags.FlagSet, "data-file") {
+				name = "--data-file"
+			}
+			return &APIError{Detail: name + " must be valid JSON"}
+		}
+		if flagWasSet(flags.FlagSet, "data") {
+			body = json.RawMessage(*data)
+		}
 	}
 	config, err := runner.requireConfig(true)
 	if err != nil {

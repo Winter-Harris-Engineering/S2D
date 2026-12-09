@@ -14,4 +14,7 @@ var (
 	ErrDeleteSelf              = errors.New("you cannot delete the account you are signed in with")
 	ErrLastActiveAdmin         = errors.New("at least one active administrator is required")
 	ErrUserOwnsProjects        = errors.New("transfer this user's projects to another owner before deleting the account")
+	// ErrVersionConflict reports a conditional update of an issue that changed
+	// after the client read it. Nothing is written.
+	ErrVersionConflict = errors.New("the issue changed after it was read")
 )

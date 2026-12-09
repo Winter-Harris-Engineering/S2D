@@ -81,7 +81,10 @@ func (s *Store) CreateWorkItemDetailed(ctx context.Context, projectID, creatorID
 	return item, nil
 }
 
-func (s *Store) UpdateWorkItemDetailed(ctx context.Context, projectID, itemID, actorID string, changes core.WorkItemChanges) (core.WorkItem, error) {
+// UpdateWorkItemDetailed applies a patch and records what changed. A patch that
+// changes nothing leaves the issue, its version, and its activity alone. With
+// IfVersion, a stale version returns the current issue and ErrVersionConflict.
+func (s *Store) UpdateWorkItemDetailed(ctx context.Context, projectID, itemID, actorID string, patch core.WorkItemPatch) (core.WorkItem, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return core.WorkItem{}, err
@@ -91,17 +94,26 @@ func (s *Store) UpdateWorkItemDetailed(ctx context.Context, projectID, itemID, a
 	if err != nil {
 		return core.WorkItem{}, err
 	}
-	assignee, err := projectAssignee(ctx, tx, projectID, changes.AssigneeID)
-	if err != nil {
-		return core.WorkItem{}, err
+	if patch.IfVersion > 0 && patch.IfVersion != previous.Version {
+		return previous, core.ErrVersionConflict
 	}
-	milestone, labels, err := validatePlanningReferences(ctx, tx, projectID, changes.MilestoneID, changes.LabelIDs)
-	if err != nil {
-		return core.WorkItem{}, err
+	changes := patch.Apply(previous)
+	// Validate only the references this request sets.
+	assignee := nullable(previous.AssigneeID)
+	if patch.AssigneeID != nil {
+		if assignee, err = projectAssignee(ctx, tx, projectID, changes.AssigneeID); err != nil {
+			return core.WorkItem{}, err
+		}
+	}
+	milestone, labels := nullable(previous.MilestoneID), changes.LabelIDs
+	if patch.MilestoneID != nil || patch.LabelIDs != nil {
+		if milestone, labels, err = validatePlanningReferences(ctx, tx, projectID, changes.MilestoneID, changes.LabelIDs); err != nil {
+			return core.WorkItem{}, err
+		}
 	}
 	now := s.now().UTC()
 	result, err := tx.ExecContext(ctx, `UPDATE work_items SET title = ?, description = ?, status = ?, priority = ?, assignee_id = ?,
-		acceptance_notes = ?, due_at = ?, milestone_id = ?, updated_at = ? WHERE id = ? AND project_id = ?`,
+		acceptance_notes = ?, due_at = ?, milestone_id = ?, updated_at = ?, version = version + 1 WHERE id = ? AND project_id = ?`,
 		strings.TrimSpace(changes.Title), strings.TrimSpace(changes.Description), changes.Status, changes.Priority, assignee,
 		strings.TrimSpace(changes.AcceptanceNotes), unixOrNil(changes.DueAt), milestone, now.Unix(), itemID, projectID)
 	if err != nil {
@@ -110,18 +122,23 @@ func (s *Store) UpdateWorkItemDetailed(ctx context.Context, projectID, itemID, a
 	if changed, _ := result.RowsAffected(); changed == 0 {
 		return core.WorkItem{}, core.ErrNotFound
 	}
-	if err := replaceWorkItemLabels(ctx, tx, itemID, labels); err != nil {
-		return core.WorkItem{}, err
+	if patch.LabelIDs != nil {
+		if err := replaceWorkItemLabels(ctx, tx, itemID, labels); err != nil {
+			return core.WorkItem{}, err
+		}
 	}
 	item, err := detailedWorkItemByID(ctx, tx, projectID, itemID)
 	if err != nil {
 		return core.WorkItem{}, err
 	}
-	if detail := describeDetailedWorkItemChange(previous, item); detail != "" {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO work_item_activity (id, work_item_id, actor_id, action, detail, created_at)
-			VALUES (?, ?, ?, 'updated', ?, ?)`, uuid.NewString(), itemID, actorID, detail, now.Unix()); err != nil {
-			return core.WorkItem{}, err
-		}
+	detail := describeDetailedWorkItemChange(previous, item)
+	if detail == "" {
+		// Nothing changed: the deferred rollback discards the write.
+		return previous, nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO work_item_activity (id, work_item_id, actor_id, action, detail, created_at)
+		VALUES (?, ?, ?, 'updated', ?, ?)`, uuid.NewString(), itemID, actorID, detail, now.Unix()); err != nil {
+		return core.WorkItem{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return core.WorkItem{}, err
@@ -129,16 +146,23 @@ func (s *Store) UpdateWorkItemDetailed(ctx context.Context, projectID, itemID, a
 	return item, nil
 }
 
+// The subqueries name the milestone and assignee without joins, so callers can
+// filter on unqualified work_items columns.
 const detailedWorkItemSelect = `SELECT id, project_id, number, title, description, status, priority,
-	assignee_id, creator_id, created_at, updated_at, acceptance_notes, due_at, milestone_id FROM work_items`
+	assignee_id, creator_id, created_at, updated_at, acceptance_notes, due_at, milestone_id, version,
+	(SELECT title FROM project_milestones WHERE id = work_items.milestone_id),
+	(SELECT closed FROM project_milestones WHERE id = work_items.milestone_id),
+	(SELECT display_name FROM users WHERE id = work_items.assignee_id),
+	(SELECT email FROM users WHERE id = work_items.assignee_id) FROM work_items`
 
 func scanDetailedWorkItem(row scanner) (core.WorkItem, error) {
 	var item core.WorkItem
-	var assignee, creator, milestone sql.NullString
+	var assignee, creator, milestone, milestoneTitle, assigneeName, assigneeEmail sql.NullString
 	var created, updated int64
-	var due sql.NullInt64
+	var due, milestoneClosed sql.NullInt64
 	err := row.Scan(&item.ID, &item.ProjectID, &item.Number, &item.Title, &item.Description, &item.Status, &item.Priority,
-		&assignee, &creator, &created, &updated, &item.AcceptanceNotes, &due, &milestone)
+		&assignee, &creator, &created, &updated, &item.AcceptanceNotes, &due, &milestone, &item.Version,
+		&milestoneTitle, &milestoneClosed, &assigneeName, &assigneeEmail)
 	item.AssigneeID = assignee.String
 	item.CreatorID = creator.String
 	item.MilestoneID = milestone.String
@@ -148,6 +172,12 @@ func scanDetailedWorkItem(row scanner) (core.WorkItem, error) {
 	if due.Valid {
 		value := time.Unix(due.Int64, 0).UTC()
 		item.DueAt = &value
+	}
+	if item.MilestoneID != "" {
+		item.Milestone = &core.IssueMilestone{ID: item.MilestoneID, Title: milestoneTitle.String, Closed: milestoneClosed.Int64 != 0}
+	}
+	if item.AssigneeID != "" {
+		item.Assignee = &core.IssueAssignee{ID: item.AssigneeID, DisplayName: assigneeName.String, Email: assigneeEmail.String}
 	}
 	return item, err
 }
@@ -279,6 +309,14 @@ func labelSignature(labels []core.ProjectLabel) string {
 		values[index] = label.ID
 	}
 	return strings.Join(values, ",")
+}
+
+// nullable stores an empty reference as NULL.
+func nullable(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
 }
 
 func unixOrNil(value *time.Time) any {

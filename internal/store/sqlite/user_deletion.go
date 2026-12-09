@@ -46,7 +46,7 @@ func (s *Store) DeleteUser(ctx context.Context, userID, actorID string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sso_flows WHERE link_user_id = ? OR session_hash IN (SELECT token_hash FROM sessions WHERE user_id = ?)`, userID, userID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE work_items SET assignee_id = NULL, updated_at = ? WHERE assignee_id = ?`, s.now().Unix(), userID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE work_items SET assignee_id = NULL, updated_at = ?, version = version + 1 WHERE assignee_id = ?`, s.now().Unix(), userID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE audit_events SET actor_deleted = 1 WHERE actor_id = ?`, userID); err != nil {

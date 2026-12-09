@@ -90,14 +90,14 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
   --mount "type=bind,src=$TEMP_DIR/v5-migrated,dst=/data" \
   -e S2D_PUBLIC_URL=https://s2d-e2e.test -e S2D_DATABASE_PATH=/data/s2d.db \
   "$CANDIDATE" restore /snapshot.db
-[[ "$(go run scripts/testdata/migration_fixture.go inspect "$TEMP_DIR/v5-migrated/s2d.db")" == 'schema=12 users=1 projects=1 issues=1' ]]
-mkdir -p "$TEMP_DIR/v12-reopened"
+[[ "$(go run scripts/testdata/migration_fixture.go inspect "$TEMP_DIR/v5-migrated/s2d.db")" == 'schema=13 users=1 projects=1 issues=1' ]]
+mkdir -p "$TEMP_DIR/v13-reopened"
 docker run --rm --network none --user "$(id -u):$(id -g)" \
   --mount "type=bind,src=$TEMP_DIR/v5-migrated/s2d.db,dst=/snapshot.db,readonly" \
-  --mount "type=bind,src=$TEMP_DIR/v12-reopened,dst=/data" \
+  --mount "type=bind,src=$TEMP_DIR/v13-reopened,dst=/data" \
   -e S2D_PUBLIC_URL=https://s2d-e2e.test -e S2D_DATABASE_PATH=/data/s2d.db \
   "$CANDIDATE" restore /snapshot.db
-[[ "$(go run scripts/testdata/migration_fixture.go inspect "$TEMP_DIR/v12-reopened/s2d.db")" == 'schema=12 users=1 projects=1 issues=1' ]]
+[[ "$(go run scripts/testdata/migration_fixture.go inspect "$TEMP_DIR/v13-reopened/s2d.db")" == 'schema=13 users=1 projects=1 issues=1' ]]
 
 go run scripts/testdata/migration_fixture.go future "$TEMP_DIR/future.db"
 mkdir -p "$TEMP_DIR/future-rejected"
@@ -154,6 +154,13 @@ curl --fail --silent --show-error "http://127.0.0.1:$HOST_PORT/api/v1/health" | 
 api_get "/projects?limit=20" | jq -e --arg id "$PROJECT_ID" '.projects | any(.id == $id)' >/dev/null
 api_get "/projects/$PROJECT_ID/work-items?limit=20" | jq -e '.items | any(.title == "Retained through image updates")' >/dev/null
 api_get /admin/sso | jq -e '.secretAvailable and .configuration.enabled and .configuration.cloud == "public"' >/dev/null
+# Schema 13 starts every retained issue at version 1, and a conditional
+# partial update keeps the fields it omits.
+api_get "/projects/$PROJECT_ID/work-items?limit=20" | jq -e '.items | length == 2 and all(.version == 1)' >/dev/null
+RETAINED_ID="$(api_get "/projects/$PROJECT_ID/work-items?limit=20" | jq -er '.items[] | select(.title == "Retained through image updates") | .id')"
+curl --fail --silent --show-error -X PATCH -H "Cookie: $AUTH_COOKIE" -H "Origin: http://127.0.0.1:$HOST_PORT" -H 'Content-Type: application/json' \
+  --data '{"status":"done","ifVersion":1}' "http://127.0.0.1:$HOST_PORT/api/v1/projects/$PROJECT_ID/work-items/$RETAINED_ID" |
+  jq -e '.item.version == 2 and .item.status == "done" and .item.description == "A real persisted issue."' >/dev/null
 
 # The same release is a no-op, and an older one needs explicit confirmation.
 (cd "$INSTALL" && bash ./update-s2d.sh --compose-file "$TEMP_DIR/new-assets/compose.yaml") | grep -F "S2D $RELEASE_VERSION is already running." >/dev/null
@@ -196,4 +203,4 @@ api_get "/projects/$PROJECT_ID/work-items?limit=20" | jq -e '.items | any(.title
 [[ "$(api_post "/projects/$PROJECT_ID/work-items" '{"title":"First post-migration issue"}' | jq -r '.item.number')" == 3 ]]
 curl --fail --silent --show-error -X DELETE -H "Cookie: $AUTH_COOKIE" -H "Origin: http://127.0.0.1:$HOST_PORT" "http://127.0.0.1:$HOST_PORT/api/v1/projects/$PROJECT_ID/work-items/by-number/3" >/dev/null
 [[ "$(api_post "/projects/$PROJECT_ID/work-items" '{"title":"Number after deletion"}' | jq -r '.item.number')" == 4 ]]
-echo "s2d deployment E2E passed: S2D $BASE_VERSION to $RELEASE_VERSION with update-s2d.sh, schema 12, future-schema refusal, backup and previous Compose file, same-version and downgrade guards, retained data and deleted-user history, deletion without number reuse, and secret, key, and update settings persistence"
+echo "s2d deployment E2E passed: S2D $BASE_VERSION to $RELEASE_VERSION with update-s2d.sh, schema 13 with issue versions, future-schema refusal, backup and previous Compose file, same-version and downgrade guards, retained data and deleted-user history, deletion without number reuse, and secret, key, and update settings persistence"

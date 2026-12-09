@@ -38,11 +38,13 @@ func TestDetailedHelpIsOfflineAndComplete(t *testing.T) {
 	}
 	for key, wants := range map[string][]string{
 		"issues create":     {"-acceptance-notes", "-assignee", "-due", "-labels", "-milestone", "in_progress", "urgent", `default "backlog"`, `default "medium"`},
-		"issues update":     {"At least one", "none", "empty string", "preserving omitted"},
+		"issues update":     {"At least one", "none", "empty string", "preserving omitted", "-if-version", "-description-file", "-acceptance-notes-file", "409"},
 		"milestones update": {"--closed=false", "none", "RFC3339"},
 		"update":            {"--check", "--version", "-release-api", "Windows", "pending"},
 		"server":            {"clears the saved login", "optional port"},
-		"issues comment":    {"UTF-8", "5000", "mutually exclusive"},
+		"issues comment":    {"UTF-8", "5,000", "mutually exclusive", "standard input"},
+		"issues list":       {"-label", "-milestone", "-assignee", "-priority", "-due", "unassigned", "0.2.0"},
+		"api post":          {"-data-file", "1 MiB"},
 		"issues delete":     {"irreversible", "--json does not bypass"},
 	} {
 		r.Out.(*bytes.Buffer).Reset()
@@ -79,8 +81,12 @@ func mutationRunner(t *testing.T, fail bool) (*Runner, *[]string, *map[string]an
 				return response(200, `{"organizations":[{"id":"o","slug":"org"}]}`), nil
 			case "/api/v1/projects":
 				return response(200, `{"projects":[{"id":"p","slug":"project","name":"Project"}]}`), nil
+			case "/api/v1/health":
+				return response(200, `{"status":"ok","service":"s2d","apiVersion":"v1","version":"0.2.0"}`), nil
 			case "/api/v1/projects/p/work-items":
 				return response(200, `{"items":[{"id":"i","number":7,"title":"Issue","status":"ready","priority":"medium"}]}`), nil
+			case "/api/v1/projects/p/work-items/by-number/7":
+				return response(200, `{"item":{"id":"i","number":7,"title":"Issue","status":"ready","priority":"medium","version":3}}`), nil
 			case "/api/v1/projects/p/labels":
 				return response(200, `{"labels":[{"id":"l","name":"Label","color":"#123456"}]}`), nil
 			case "/api/v1/projects/p/milestones":

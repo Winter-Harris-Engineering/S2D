@@ -8,7 +8,7 @@ import { localDateKey } from '../dueDates';
 import { ProjectPlannerPage } from './ProjectPlannerPage';
 
 let userRole: 'admin' | 'user' = 'user';
-vi.mock('../api', () => ({ api: vi.fn(), jsonBody: (value: unknown) => ({ body: JSON.stringify(value) }) }));
+vi.mock('../api', async (importOriginal) => ({ ...await importOriginal<typeof import('../api')>(), api: vi.fn() }));
 vi.mock('../auth', () => ({ useAuth: () => ({ user: { role: userRole } }) }));
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));
 vi.mock('../components/management/ProjectMembersDialog', () => ({ ProjectMembersDialog: ({ project, onClose }: { project: { name: string } | null; onClose(): void }) => project ? <div>Access for {project.name}<button onClick={onClose}>Close access</button></div> : null }));
@@ -28,8 +28,8 @@ const memberUser = { id: 'user-1', displayName: 'Alex', email: 'alex@example.com
 const project: Project = { id: 'project-1', organizationId: 'org-1', name: 'Control Plane', slug: 'control-plane', description: 'Core services', ownerId: memberUser.id, currentRole: 'owner', createdAt: timestamp };
 const members = [{ user: memberUser, role: 'owner' as const, createdAt: timestamp }];
 const items: WorkItem[] = [
-  { id: 'item-1', projectId: project.id, number: 1, title: 'Build API', description: 'Implement endpoints', acceptanceNotes: '', labels: [], status: 'backlog' as const, priority: 'urgent' as const, assigneeId: memberUser.id, creatorId: memberUser.id, createdAt: timestamp, updatedAt: timestamp },
-  { id: 'item-2', projectId: project.id, number: 2, title: 'Write docs', description: '', acceptanceNotes: '', labels: [], status: 'done' as const, priority: 'low' as const, creatorId: memberUser.id, createdAt: timestamp, updatedAt: timestamp },
+  { id: 'item-1', projectId: project.id, number: 1, title: 'Build API', description: 'Implement endpoints', acceptanceNotes: '', labels: [], status: 'backlog' as const, priority: 'urgent' as const, assigneeId: memberUser.id, creatorId: memberUser.id, createdAt: timestamp, updatedAt: timestamp, version: 1 },
+  { id: 'item-2', projectId: project.id, number: 2, title: 'Write docs', description: '', acceptanceNotes: '', labels: [], status: 'done' as const, priority: 'low' as const, creatorId: memberUser.id, createdAt: timestamp, updatedAt: timestamp, version: 1 },
 ];
 const activity = [{ id: 'activity-1', workItemId: 'item-1', actor: memberUser, action: 'updated' as const, detail: 'Updated priority', createdAt: timestamp }];
 
@@ -177,6 +177,7 @@ describe('ProjectPlannerPage', () => {
     let dialog = await screen.findByRole('dialog', { name: 'Issue #1' });
     expect(await within(dialog).findByText('Activity offline')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    fireEvent.change(within(dialog).getByLabelText('Priority'), { target: { value: 'low' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save issue' }));
     expect(await within(dialog).findByText('Issue denied')).toBeInTheDocument();
     fireEvent.click(dialog.querySelector('button') as HTMLButtonElement);
@@ -231,7 +232,9 @@ describe('ProjectPlannerPage', () => {
     ];
     apiMock.mockImplementation(async (path) => path === '/projects/project-1/milestones'
       ? { milestones: [{ id: 'milestone-1', projectId: project.id, title: 'Release', description: '', closed: false, openCount: 2, doneCount: 1, createdAt: timestamp }] } as never
-      : responses(path, project, triageItems) as never);
+      : path === '/projects/project-1/labels'
+        ? { labels: [{ id: 'label-1', projectId: project.id, name: 'Backend', color: '#3366cc', createdAt: timestamp }] } as never
+        : responses(path, project, triageItems) as never);
     renderPlanner();
     expect(await screen.findByText('Late work')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Release · 2 open · 1 done' })).toBeInTheDocument();
@@ -245,6 +248,12 @@ describe('ProjectPlannerPage', () => {
     fireEvent.change(screen.getByLabelText('Filter by milestone'), { target: { value: 'none' } });
     await waitFor(() => expect(screen.queryByText('Late work')).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    fireEvent.change(screen.getByLabelText('Filter by label'), { target: { value: 'label-1' } });
+    await waitFor(() => expect(apiMock.mock.calls.some(([path]) => path.includes('label=label-1'))).toBe(true));
+    fireEvent.change(screen.getByLabelText('Filter by label'), { target: { value: 'none' } });
+    await waitFor(() => expect(apiMock.mock.calls.some(([path]) => path.includes('label=none'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(screen.getByLabelText('Filter by label')).toHaveValue(''));
     fireEvent.change(screen.getByLabelText('Filter by due date'), { target: { value: 'overdue' } });
     expect(await screen.findByText('Showing 1–1 of 1 issues')).toBeInTheDocument();
     expect(screen.getByText('Late work')).toBeInTheDocument();

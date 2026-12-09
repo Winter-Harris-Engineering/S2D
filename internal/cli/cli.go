@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,6 +30,8 @@ type Config struct {
 }
 
 type Runner struct {
+	// In is standard input, which file flags read for -.
+	In               io.Reader
 	Out              io.Writer
 	Err              io.Writer
 	HTTPClient       *http.Client
@@ -46,7 +50,7 @@ func New() *Runner {
 			return http.ErrUseLastResponse
 		},
 	}
-	return &Runner{Out: os.Stdout, Err: os.Stderr, HTTPClient: client, OpenURL: openBrowser, Sleep: sleepContext}
+	return &Runner{In: os.Stdin, Out: os.Stdout, Err: os.Stderr, HTTPClient: client, OpenURL: openBrowser, Sleep: sleepContext}
 }
 
 func (runner *Runner) Run(ctx context.Context, args []string) (err error) {
@@ -363,6 +367,7 @@ type issueSummary struct {
 	MilestoneID     string              `json:"milestoneId"`
 	DueAt           string              `json:"dueAt"`
 	Labels          []issueLabelSummary `json:"labels"`
+	Version         int64               `json:"version"`
 }
 
 type issueActivitySummary struct {
@@ -466,6 +471,9 @@ func (runner *Runner) projects(ctx context.Context, args []string) error {
 		if *name == "" || *organization == "" || flags.NArg() != 0 {
 			return errors.New("--name and --organization are required")
 		}
+		if err := runner.readTextFiles(flags, textSource{"description", "description-file", descriptionLimit, false}); err != nil {
+			return err
+		}
 		organizations, err := runner.listOrganizations(ctx, config)
 		if err != nil {
 			return err
@@ -537,73 +545,7 @@ func (runner *Runner) issues(ctx context.Context, args []string) error {
 	}
 	switch args[0] {
 	case "list":
-		flags := newCommandFlags("issues list")
-		query := flags.String("query")
-		statusFilter := flags.String("status")
-		jsonOutput := flags.Bool("json")
-		if err := flags.Parse(args[1:]); err != nil {
-			return err
-		}
-		if flags.NArg() != 0 {
-			return errors.New("usage: s2d issues list [--project <name-or-slug-or-id>]")
-		}
-		project, err := runner.scopedProject(ctx, config, flags)
-		if err != nil {
-			return err
-		}
-		if *jsonOutput {
-			filters := url.Values{}
-			if *query != "" {
-				filters.Set("q", *query)
-			}
-			if *statusFilter != "" {
-				if err := validateIssueFields(*statusFilter, "medium"); err != nil {
-					return err
-				}
-				filters.Set("status", *statusFilter)
-			}
-			path := "/api/v1/projects/" + url.PathEscape(project.ID) + "/work-items"
-			return runner.listJSON(ctx, config, path, "items", filters)
-		}
-		issues, err := runner.listIssuesFiltered(ctx, config, project.ID, *query)
-		if err != nil {
-			return err
-		}
-		if *statusFilter != "" {
-			if err := validateIssueFields(*statusFilter, "medium"); err != nil {
-				return err
-			}
-			filtered := issues[:0]
-			for _, issue := range issues {
-				if issue.Status == *statusFilter {
-					filtered = append(filtered, issue)
-				}
-			}
-			issues = filtered
-		}
-		if len(issues) == 0 {
-			fmt.Fprintf(runner.Out, "No issues in %s\n", project.Name)
-			return nil
-		}
-		members, err := runner.listProjectMembers(ctx, config, project.ID)
-		if err != nil {
-			return err
-		}
-		memberByID := make(map[string]projectMemberSummary, len(members))
-		for _, member := range members {
-			memberByID[member.User.ID] = member
-		}
-		for _, issue := range issues {
-			assignee := "unassigned"
-			if issue.AssigneeID != "" {
-				assignee = "unknown member"
-				if member, ok := memberByID[issue.AssigneeID]; ok {
-					assignee = fmt.Sprintf("%s <%s>", member.User.DisplayName, member.User.Email)
-				}
-			}
-			fmt.Fprintf(runner.Out, "#%d\t%s\t%s\t%s\t%s\n", issue.Number, issue.Status, issue.Priority, assignee, issue.Title)
-		}
-		return nil
+		return runner.listIssuesCommand(ctx, config, args[1:])
 	case "create":
 		return runner.createIssue(ctx, config, args[1:])
 	case "show":
@@ -705,6 +647,9 @@ func (runner *Runner) createIssue(ctx context.Context, config Config, args []str
 	if err := validateIssueFields(*status, *priority); err != nil {
 		return err
 	}
+	if err := runner.readTextFiles(flags, issueTextSources...); err != nil {
+		return err
+	}
 	project, err := runner.scopedProject(ctx, config, flags)
 	if err != nil {
 		return err
@@ -732,9 +677,15 @@ func (runner *Runner) createIssue(ctx context.Context, config Config, args []str
 	return nil
 }
 
+// issueTextSources are the file flags of issues create and issues update.
+var issueTextSources = []textSource{
+	{"description", "description-file", issueTextLimit, true},
+	{"acceptance-notes", "acceptance-notes-file", issueTextLimit, true},
+}
+
 func (runner *Runner) updateIssue(ctx context.Context, config Config, args []string) error {
 	flags := newCommandFlags("issues update")
-	number := flags.Int64("number")
+	number, ifVersion := flags.Int64("number"), flags.Int64("if-version")
 	title := flags.String("title")
 	description := flags.String("description")
 	acceptanceNotes := flags.String("acceptance-notes")
@@ -750,78 +701,91 @@ func (runner *Runner) updateIssue(ctx context.Context, config Config, args []str
 	if *number < 1 || flags.NArg() != 0 {
 		return errors.New("a positive --number is required; positional arguments are not accepted")
 	}
+	if err := runner.readTextFiles(flags, issueTextSources...); err != nil {
+		return err
+	}
 	changed := map[string]bool{}
 	flags.Visit(func(flagValue *flag.Flag) { changed[flagValue.Name] = true })
 	if !changed["title"] && !changed["description"] && !changed["acceptance-notes"] && !changed["due"] && !changed["milestone"] && !changed["labels"] && !changed["status"] && !changed["priority"] && !changed["assignee"] {
 		return errors.New("at least one issue field must be provided")
 	}
+	if changed["if-version"] && *ifVersion < 1 {
+		return errors.New("--if-version must be a positive issue version from issues show --json")
+	}
+	statusValue, priorityValue := "backlog", "medium"
+	if changed["status"] {
+		statusValue = *status
+	}
+	if changed["priority"] {
+		priorityValue = *priority
+	}
+	if err := validateIssueFields(statusValue, priorityValue); err != nil {
+		return err
+	}
+	dueAt, err := normalizeDueDate(*due)
+	if err != nil {
+		return err
+	}
 	project, err := runner.scopedProject(ctx, config, flags)
 	if err != nil {
 		return err
+	}
+	// Servers before 0.2.0 replace every field, so the CLI sends the whole issue
+	// to them; newer servers change only the fields sent.
+	partial, version, err := runner.serverSupports(ctx, config, issueVersionsServer)
+	if err != nil {
+		return err
+	}
+	if changed["if-version"] {
+		if err := newerServerError(partial, "--if-version", issueVersionsServer, config.Server, version); err != nil {
+			return err
+		}
 	}
 	issue, err := runner.resolveIssue(ctx, config, project, *number)
 	if err != nil {
 		return err
 	}
-	if changed["title"] {
-		issue.Title = *title
-	}
-	if changed["description"] {
-		issue.Description = *description
-	}
-	if changed["acceptance-notes"] {
-		issue.AcceptanceNotes = *acceptanceNotes
-	}
-	if changed["status"] {
-		issue.Status = *status
-	}
-	if changed["priority"] {
-		issue.Priority = *priority
-	}
-	if err := validateIssueFields(issue.Status, issue.Priority); err != nil {
-		return err
+	input := map[string]any{}
+	for name, field := range map[string]struct {
+		key   string
+		value *string
+	}{"title": {"title", title}, "description": {"description", description}, "acceptance-notes": {"acceptanceNotes", acceptanceNotes}, "status": {"status", status}, "priority": {"priority", priority}} {
+		if changed[name] {
+			input[field.key] = *field.value
+		}
 	}
 	if changed["assignee"] {
-		issue.AssigneeID, err = runner.resolveAssignee(ctx, config, project.ID, *assignee)
-		if err != nil {
+		if input["assigneeId"], err = runner.resolveAssignee(ctx, config, project.ID, *assignee); err != nil {
 			return err
 		}
 	}
-	dueAt := issue.DueAt
 	if changed["due"] {
-		dueAt, err = normalizeDueDate(*due)
-		if err != nil {
-			return err
-		}
-	}
-	milestoneSelector := issue.MilestoneID
-	if changed["milestone"] {
-		milestoneSelector = *milestone
-	}
-	labelSelectors := make([]string, len(issue.Labels))
-	for index, label := range issue.Labels {
-		labelSelectors[index] = label.ID
-	}
-	labelsValue := strings.Join(labelSelectors, ",")
-	if changed["labels"] {
-		labelsValue = *labels
-	}
-	milestoneID, labelIDs, err := runner.resolvePlanningFields(ctx, config, project.ID, milestoneSelector, labelsValue)
-	if err != nil {
-		return err
-	}
-	input := map[string]any{"title": issue.Title, "description": issue.Description, "status": issue.Status, "priority": issue.Priority, "assigneeId": issue.AssigneeID}
-	if changed["acceptance-notes"] || issue.AcceptanceNotes != "" {
-		input["acceptanceNotes"] = issue.AcceptanceNotes
-	}
-	if changed["due"] || dueAt != "" {
 		input["dueAt"] = dueAt
 	}
-	if changed["milestone"] || issue.MilestoneID != "" {
-		input["milestoneId"] = milestoneID
+	if changed["milestone"] || changed["labels"] {
+		milestoneSelector, labelSelectors := "", ""
+		if changed["milestone"] {
+			milestoneSelector = *milestone
+		}
+		if changed["labels"] {
+			labelSelectors = *labels
+		}
+		milestoneID, labelIDs, err := runner.resolvePlanningFields(ctx, config, project.ID, milestoneSelector, labelSelectors)
+		if err != nil {
+			return err
+		}
+		if changed["milestone"] {
+			input["milestoneId"] = milestoneID
+		}
+		if changed["labels"] {
+			input["labelIds"] = labelIDs
+		}
 	}
-	if changed["labels"] || len(issue.Labels) > 0 {
-		input["labelIds"] = labelIDs
+	if changed["if-version"] {
+		input["ifVersion"] = *ifVersion
+	}
+	if !partial {
+		input = wholeIssueUpdate(issue, input)
 	}
 	var result struct {
 		Item issueSummary `json:"item"`
@@ -834,21 +798,50 @@ func (runner *Runner) updateIssue(ctx context.Context, config Config, args []str
 	return nil
 }
 
-func (runner *Runner) listIssues(ctx context.Context, config Config, projectID string) ([]issueSummary, error) {
-	return runner.listIssuesFiltered(ctx, config, projectID, "")
+// wholeIssueUpdate merges changes into every field of the issue as read, for a
+// server that replaces every field. Planning fields are sent only when set, as
+// servers before planning fields reject them.
+func wholeIssueUpdate(issue *issueSummary, changes map[string]any) map[string]any {
+	input := map[string]any{"title": issue.Title, "description": issue.Description, "status": issue.Status, "priority": issue.Priority, "assigneeId": issue.AssigneeID}
+	if issue.AcceptanceNotes != "" {
+		input["acceptanceNotes"] = issue.AcceptanceNotes
+	}
+	if issue.DueAt != "" {
+		input["dueAt"] = issue.DueAt
+	}
+	if issue.MilestoneID != "" {
+		input["milestoneId"] = issue.MilestoneID
+	}
+	if len(issue.Labels) > 0 {
+		labelIDs := make([]string, len(issue.Labels))
+		for index, label := range issue.Labels {
+			labelIDs[index] = label.ID
+		}
+		input["labelIds"] = labelIDs
+	}
+	maps.Copy(input, changes)
+	return input
 }
 
+// resolveIssue reads one issue by its project-local number.
 func (runner *Runner) resolveIssue(ctx context.Context, config Config, project projectSummary, number int64) (*issueSummary, error) {
-	issues, err := runner.listIssues(ctx, config, project.ID)
-	if err != nil {
-		return nil, err
+	var result struct {
+		Item issueSummary `json:"item"`
 	}
-	for index := range issues {
-		if issues[index].Number == number {
-			return &issues[index], nil
-		}
+	path := "/api/v1/projects/" + url.PathEscape(project.ID) + "/work-items/by-number/" + strconv.FormatInt(number, 10)
+	if err := runner.request(ctx, config, http.MethodGet, path, nil, &result); err != nil {
+		return nil, issueLookupError(err, project, number)
 	}
-	return nil, fmt.Errorf("issue #%d was not found in %s", number, project.Name)
+	return &result.Item, nil
+}
+
+// issueLookupError names a missing issue and its project, keeping the status.
+func issueLookupError(err error, project projectSummary, number int64) error {
+	var remote *responseError
+	if errors.As(err, &remote) && remote.status == http.StatusNotFound {
+		return &responseError{status: http.StatusNotFound, detail: fmt.Sprintf("issue #%d was not found in %s", number, project.Name)}
+	}
+	return err
 }
 
 func (runner *Runner) listIssueActivity(ctx context.Context, config Config, projectID, issueID string) ([]issueActivitySummary, error) {
@@ -862,10 +855,24 @@ func (runner *Runner) listIssueActivity(ctx context.Context, config Config, proj
 	return result.Activity, nil
 }
 
+// resolveAssignee finds a project member by email or ID, or the signed-in user
+// for me. none and unassigned select no one.
 func (runner *Runner) resolveAssignee(ctx context.Context, config Config, projectID, selector string) (string, error) {
 	selector = strings.TrimSpace(selector)
 	if selector == "" || strings.EqualFold(selector, "none") || strings.EqualFold(selector, "unassigned") {
 		return "", nil
+	}
+	missing := fmt.Errorf("assignee %q is not an active project member", selector)
+	if strings.EqualFold(selector, "me") {
+		var me struct {
+			User struct {
+				ID string `json:"id"`
+			} `json:"user"`
+		}
+		if err := runner.request(ctx, config, http.MethodGet, "/api/v1/me", nil, &me); err != nil {
+			return "", err
+		}
+		selector, missing = me.User.ID, errors.New("you are not an active member of this project, so --assignee me cannot select you")
 	}
 	members, err := runner.listProjectMembers(ctx, config, projectID)
 	if err != nil {
@@ -876,7 +883,7 @@ func (runner *Runner) resolveAssignee(ctx context.Context, config Config, projec
 			return member.User.ID, nil
 		}
 	}
-	return "", fmt.Errorf("assignee %q is not an active project member", selector)
+	return "", missing
 }
 
 func (runner *Runner) listProjectMembers(ctx context.Context, config Config, projectID string) ([]projectMemberSummary, error) {

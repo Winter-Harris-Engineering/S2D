@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"net/url"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +43,24 @@ func schema7Store(t *testing.T) (*Store, string) {
 	assertSSOCount(t, store, "SELECT MAX(version) FROM schema_migrations", 7)
 	assertSSOCount(t, store, "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'sso_%'", 0)
 	return store, path
+}
+
+// Fixtures write old schemas through the current store, which reads and writes
+// each issue's version. beginCurrentIssueWrites adds that column for the
+// fixture, and endCurrentIssueWrites removes it, so the migration under test
+// starts from the old schema.
+func beginCurrentIssueWrites(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if _, err := db.Exec(`ALTER TABLE work_items ADD COLUMN version INTEGER NOT NULL DEFAULT 1`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func endCurrentIssueWrites(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if _, err := db.Exec(`ALTER TABLE work_items DROP COLUMN version`); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func snapshotSQLiteTables(t *testing.T, db *sql.DB, tables []string) map[string][][]any {
@@ -101,6 +121,7 @@ func testRetainedMigrationData(t *testing.T, version int) {
 			t.Fatal(err)
 		}
 	}
+	beginCurrentIssueWrites(t, old.db)
 
 	password := "Existing migration password 123!"
 	passwordHash, err := auth.HashPassword(password)
@@ -190,6 +211,7 @@ func testRetainedMigrationData(t *testing.T, version int) {
 	if err := old.ApproveDeviceAuthorization(ctx, "CODE1234", owner.ID); err != nil {
 		t.Fatal(err)
 	}
+	endCurrentIssueWrites(t, old.db)
 	// Compare every column in every original application table, not just counts.
 	tables := []string{"users", "sessions", "organizations", "organization_members", "teams", "team_members", "projects", "project_members", "project_team_access", "work_items", "work_item_activity", "project_labels", "project_milestones", "work_item_labels", "work_item_comments", "audit_events", "device_codes"}
 	before := snapshotSQLiteTables(t, old.db, tables)
@@ -215,12 +237,18 @@ func testRetainedMigrationData(t *testing.T, version int) {
 			}
 			t.Cleanup(func() { _ = store.Close() })
 			store.now = now
-			assertSSOCount(t, store, "SELECT MAX(version) FROM schema_migrations", 12)
-			assertSSOCount(t, store, "SELECT COUNT(*) FROM schema_migrations", 12)
-			if got := snapshotSQLiteTables(t, store.db, tables); !reflect.DeepEqual(got, before) {
+			assertSSOCount(t, store, "SELECT MAX(version) FROM schema_migrations", 13)
+			assertSSOCount(t, store, "SELECT COUNT(*) FROM schema_migrations", 13)
+			// Migration 13 appends each issue's version, starting at 1; nothing else changes.
+			want := maps.Clone(before)
+			want["work_items"] = nil
+			for _, row := range before["work_items"] {
+				want["work_items"] = append(want["work_items"], append(slices.Clone(row), int64(1)))
+			}
+			if got := snapshotSQLiteTables(t, store.db, tables); !reflect.DeepEqual(got, want) {
 				for _, table := range tables {
-					if !reflect.DeepEqual(got[table], before[table]) {
-						t.Errorf("migration changed %s: got %#v, want %#v", table, got[table], before[table])
+					if !reflect.DeepEqual(got[table], want[table]) {
+						t.Errorf("migration changed %s: got %#v, want %#v", table, got[table], want[table])
 					}
 				}
 			}
@@ -324,7 +352,7 @@ func TestMigration8FailureRollsBackAndCanRetry(t *testing.T) {
 	if err := applyMigrations(ctx, store.db, store.now); err != nil {
 		t.Fatal(err)
 	}
-	assertSSOCount(t, store, "SELECT MAX(version) FROM schema_migrations", 12)
+	assertSSOCount(t, store, "SELECT MAX(version) FROM schema_migrations", 13)
 	assertSSOAccount(t, store, user, "existing-hash")
 	if err := store.Verify(ctx); err != nil {
 		t.Fatal(err)

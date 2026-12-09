@@ -67,6 +67,7 @@ export function ProjectPlannerPage() {
   const [assignee, setAssignee] = useState<string | null>(null);
   const [cursor, setCursor] = useState('');
   const [milestone, setMilestone] = useState<string | null>(null);
+  const [label, setLabel] = useState<string | null>(null);
   const [due, setDue] = useState<string | null>(null);
   const today = localDateKey(new Date());
   const [previousCursors, setPreviousCursors] = useState<string[]>([]);
@@ -83,6 +84,7 @@ export function ProjectPlannerPage() {
     if (priority) parameters.set('priority', priority);
     if (assignee) parameters.set('assignee', assignee);
     if (milestone) parameters.set('milestone', milestone);
+    if (label) parameters.set('label', label);
     if (due) { parameters.set('due', due); parameters.set('today', today); }
     const [projectResult, memberResult, itemResult, labelResult, milestoneResult] = await Promise.all([
       api<{ project: Project }>('/projects/' + projectID),
@@ -92,7 +94,7 @@ export function ProjectPlannerPage() {
       api<{ milestones: ProjectMilestone[] }>('/projects/' + projectID + '/milestones'),
     ]);
     return { project: projectResult.project, members: memberResult.members, items: itemResult.items, page: itemResult.page, labels: labelResult.labels, milestones: milestoneResult.milestones };
-  }, [projectID, cursor, query, statusFilter, priority, assignee, milestone, due, today]);
+  }, [projectID, cursor, query, statusFilter, priority, assignee, milestone, label, due, today]);
   const { data, error, reload, loading } = useAsyncResource(load, 'Unable to load project planner', Boolean(projectID));
   const project = data?.project ?? null;
   const members = data?.members ?? [];
@@ -153,14 +155,15 @@ export function ProjectPlannerPage() {
             <Select aria-label="Filter by priority" placeholder="Priority" clearable w={150} data={priorities.map(({ value, label }) => ({ value, label }))} value={priority} onChange={(value) => { resetPage(); setPriority(value); }} />
             <Select aria-label="Filter by assignee" placeholder="Assignee" clearable searchable w={210} data={[{ value: 'unassigned', label: 'Unassigned' }, ...members.map((member) => ({ value: member.user.id, label: member.user.displayName }))]} value={assignee} onChange={(value) => { resetPage(); setAssignee(value); }} />
             <Select aria-label="Filter by milestone" placeholder="Milestone" clearable searchable w={210} data={[{ value: 'none', label: 'No milestone' }, ...milestones.map((entry) => ({ value: entry.id, label: entry.title }))]} value={milestone} onChange={(value) => { resetPage(); setMilestone(value); }} />
+            <Select aria-label="Filter by label" placeholder="Label" clearable searchable w={180} data={[{ value: 'none', label: 'No labels' }, ...labels.map((entry) => ({ value: entry.id, label: entry.name }))]} value={label} onChange={(value) => { resetPage(); setLabel(value); }} />
             <Select aria-label="Filter by due date" placeholder="Due date" clearable w={165} data={[{ value: 'overdue', label: 'Overdue' }, { value: 'upcoming', label: 'Today and later' }]} value={due} onChange={(value) => { resetPage(); setDue(value); }} />
-            {(query || statusFilter || priority || assignee || milestone || due) && <Button variant="subtle" color="gray" onClick={() => { resetPage(); setQuery(''); setStatusFilter(null); setPriority(null); setAssignee(null); setMilestone(null); setDue(null); }}>Clear</Button>}
+            {(query || statusFilter || priority || assignee || milestone || label || due) && <Button variant="subtle" color="gray" onClick={() => { resetPage(); setQuery(''); setStatusFilter(null); setPriority(null); setAssignee(null); setMilestone(null); setLabel(null); setDue(null); }}>Clear</Button>}
           </Group>
           <SegmentedControl aria-label="Planner view" value={view} onChange={(value) => setView(value as 'board' | 'list')} data={[{ value: 'board', label: <Group gap={6}><IconLayoutKanban size={15} /><span>Board</span></Group> }, { value: 'list', label: <Group gap={6}><IconList size={15} /><span>List</span></Group> }]} />
         </Group>
       </Card>
 
-      {page.total === 0 && !query && !statusFilter && !priority && !assignee && !milestone && !due ? (
+      {page.total === 0 && !query && !statusFilter && !priority && !assignee && !milestone && !label && !due ? (
         <Card withBorder radius="lg" p={55} ta="center">
           <ThemeIcon mx="auto" size={56} radius="xl" variant="light"><IconLayoutKanban size={27} /></ThemeIcon>
           <Title order={3} mt="md">Plan the first piece of work</Title>

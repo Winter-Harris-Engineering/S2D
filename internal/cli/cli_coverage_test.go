@@ -331,6 +331,10 @@ func TestCommandRequestFailuresAndAlternateOutputs(t *testing.T) {
 				return response(200, `{"projects":[{"id":"p","slug":"project","name":"Project","currentRole":"owner"}]}`), nil
 			case "/api/v1/projects/p/work-items":
 				return response(200, `{"items":[{"id":"i","number":1,"title":"Issue","description":"","status":"backlog","priority":"medium"}]}`), nil
+			case "/api/v1/projects/p/work-items/by-number/1":
+				return response(200, `{"item":{"id":"i","number":1,"title":"Issue","description":"","status":"backlog","priority":"medium"}}`), nil
+			case "/api/v1/projects/p/work-items/by-number/99":
+				return response(404, `{"detail":"resource not found"}`), nil
 			case "/api/v1/projects/p/members":
 				return response(200, `{"members":[]}`), nil
 			case "/api/v1/projects/p/work-items/i/activity":
@@ -382,8 +386,10 @@ func TestCommandRequestFailuresAndAlternateOutputs(t *testing.T) {
 		{"update patch", "/api/v1/projects/p/work-items/i", func(r *Runner) error {
 			return r.updateIssue(ctx, config, []string{"--project", "project", "--number", "1", "--title", "X"})
 		}},
-		{"list issues", "/api/v1/projects/p/work-items", func(r *Runner) error { _, err := r.listIssues(ctx, config, "p"); return err }},
-		{"resolve issue", "/api/v1/projects/p/work-items", func(r *Runner) error { _, err := r.resolveIssue(ctx, config, projectSummary{ID: "p"}, 1); return err }},
+		{"resolve issue", "/api/v1/projects/p/work-items/by-number/1", func(r *Runner) error { _, err := r.resolveIssue(ctx, config, projectSummary{ID: "p"}, 1); return err }},
+		{"update version", "/api/v1/health", func(r *Runner) error {
+			return r.updateIssue(ctx, config, []string{"--project", "project", "--number", "1", "--title", "X"})
+		}},
 		{"activity", "/api/v1/projects/p/work-items/i/activity", func(r *Runner) error { _, err := r.listIssueActivity(ctx, config, "p", "i"); return err }},
 		{"assignee members", "/api/v1/projects/p/members", func(r *Runner) error { _, err := r.resolveAssignee(ctx, config, "p", "person"); return err }},
 	} {
@@ -415,8 +421,12 @@ func TestCommandRequestFailuresAndAlternateOutputs(t *testing.T) {
 			switch request.URL.Path {
 			case "/api/v1/projects":
 				return response(200, `{"projects":[{"id":"p","slug":"project","name":"Project","currentRole":"owner"}]}`), nil
+			case "/api/v1/health":
+				return response(200, `{"version":"0.1.2"}`), nil
 			case "/api/v1/projects/p/work-items":
 				return response(200, `{"items":[{"id":"i","number":1,"title":"Issue","status":"backlog","priority":"medium"},{"id":"j","number":2,"title":"Other","status":"ready","priority":"low","assigneeId":"gone"}]}`), nil
+			case "/api/v1/projects/p/work-items/by-number/1":
+				return response(200, `{"item":{"id":"i","number":1,"title":"Issue","status":"backlog","priority":"medium"}}`), nil
 			case "/api/v1/projects/p/members":
 				return response(200, `{"members":[]}`), nil
 			case "/api/v1/projects/p/work-items/i":

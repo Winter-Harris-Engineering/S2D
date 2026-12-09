@@ -154,6 +154,11 @@ func (runner *Runner) milestones(ctx context.Context, args []string) error {
 	if args[0] == "create" && strings.TrimSpace(*title) == "" {
 		return errors.New("--title is required")
 	}
+	if args[0] == "create" || args[0] == "update" {
+		if err := runner.readTextFiles(flags, textSource{"description", "description-file", descriptionLimit, args[0] == "update"}); err != nil {
+			return err
+		}
+	}
 	if milestoneSelector != nil && strings.TrimSpace(*milestoneSelector) == "" {
 		return errors.New("--milestone is required")
 	}

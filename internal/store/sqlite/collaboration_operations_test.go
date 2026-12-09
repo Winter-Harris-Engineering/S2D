@@ -93,14 +93,14 @@ func TestCollaborationAndOperationalLifecycle(t *testing.T) {
 	changes.MilestoneID = ""
 	changes.DueAt = nil
 	changes.LabelIDs = nil
-	item, err = store.UpdateWorkItemDetailed(ctx, project.ID, item.ID, newOwner.ID, changes)
+	item, err = store.UpdateWorkItemDetailed(ctx, project.ID, item.ID, newOwner.ID, fullPatch(changes))
 	if err != nil || item.DueAt != nil || len(item.Labels) != 0 || item.MilestoneID != "" {
 		t.Fatalf("updated detailed item = %+v, err = %v", item, err)
 	}
-	if _, err := store.UpdateWorkItemDetailed(ctx, project.ID, "missing", owner.ID, changes); !errors.Is(err, core.ErrNotFound) {
+	if _, err := store.UpdateWorkItemDetailed(ctx, project.ID, "missing", owner.ID, fullPatch(changes)); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("missing detailed item error = %v", err)
 	}
-	if _, err := store.UpdateWorkItemDetailed(ctx, project.ID, item.ID, owner.ID, changes); err != nil {
+	if _, err := store.UpdateWorkItemDetailed(ctx, project.ID, item.ID, owner.ID, fullPatch(changes)); err != nil {
 		t.Fatal(err)
 	}
 	activity, _ := store.ListWorkItemActivity(ctx, project.ID, item.ID)

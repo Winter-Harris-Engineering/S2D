@@ -12,13 +12,16 @@ func TestFinalIssueCommandErrorPaths(t *testing.T) {
 	if err := New().commentIssue(ctx, Config{}, []string{"--bad"}); err == nil {
 		t.Fatal("invalid comment flag accepted")
 	}
+	if err := New().commentIssue(ctx, Config{}, []string{"--number", "1", "--body", " \n "}); err == nil || err.Error() != "comment body must not be empty" {
+		t.Fatalf("blank inline comment = %v", err)
+	}
 	base := func(w http.ResponseWriter, r *http.Request) bool {
 		switch r.URL.Path {
 		case "/api/v1/projects":
 			writePlanningProject(w)
 			return true
-		case "/api/v1/projects/p/work-items":
-			_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"id": "i", "number": 1, "title": "Issue", "status": "ready", "priority": "high", "milestoneId": "m"}}})
+		case "/api/v1/projects/p/work-items/by-number/1":
+			_ = json.NewEncoder(w).Encode(map[string]any{"item": map[string]any{"id": "i", "number": 1, "title": "Issue", "status": "ready", "priority": "high", "milestoneId": "m"}})
 			return true
 		case "/api/v1/projects/p/work-items/i/activity":
 			_ = json.NewEncoder(w).Encode(map[string]any{"activity": []any{}})
@@ -68,8 +71,8 @@ func TestFinalIssueCommandErrorPaths(t *testing.T) {
 			switch r.URL.Path {
 			case "/api/v1/projects":
 				writePlanningProject(w)
-			case "/api/v1/projects/p/work-items":
-				_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"id": "i", "number": 1, "title": "Issue", "status": "ready", "priority": "high", "milestoneId": "m"}}})
+			case "/api/v1/projects/p/work-items/by-number/1":
+				_ = json.NewEncoder(w).Encode(map[string]any{"item": map[string]any{"id": "i", "number": 1, "title": "Issue", "status": "ready", "priority": "high", "milestoneId": "m"}})
 			default:
 				_ = json.NewEncoder(w).Encode(map[string]any{"labels": []any{}})
 			}

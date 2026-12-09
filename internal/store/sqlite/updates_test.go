@@ -77,7 +77,7 @@ func TestMigration12PreservesExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer upgraded.Close()
-	assertSSOCount(t, upgraded, "SELECT MAX(version) FROM schema_migrations", 12)
+	assertSSOCount(t, upgraded, "SELECT MAX(version) FROM schema_migrations", 13)
 	after := snapshotSQLiteTables(t, upgraded.db, tables[:3])
 	if !reflect.DeepEqual(after, map[string][][]any{"users": before["users"], "sessions": before["sessions"], "github_configuration": before["github_configuration"]}) {
 		t.Fatal("migration 12 changed existing users, sessions, or sign-in configuration")
