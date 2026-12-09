@@ -2,12 +2,12 @@
 name: s2d-project-management
 description: Use when planning, tracking, triaging, or reporting software work in an S2D project through its CLI or native JSON API. Covers project and issue selection, milestones, labels, status updates, evidence, and safe automation; not deployment or administrator setup.
 license: MIT
-compatibility: Requires the s2d CLI v0.1.1 or later, signed in to an S2D server with an ordinary account.
+compatibility: Requires the s2d CLI v0.2.0 or later, signed in to an S2D server with an ordinary account.
 ---
 
 # S2D project management
 
-Use S2D as the durable development board when the user asks to manage work there. A read-only status question does not authorize ticket changes. This workflow targets the S2D CLI v0.1.1 or later; `s2d update` installs the newest CLI release.
+Use S2D as the durable development board when the user asks to manage work there. A read-only status question does not authorize ticket changes. This workflow targets the S2D CLI v0.2.0 or later; `s2d update` installs the newest CLI release.
 
 ## Establish identity and scope
 
@@ -19,6 +19,8 @@ Use S2D as the durable development board when the user asks to manage work there
 ## Plan and complete work
 
 - Keep each issue small enough to verify and close independently. Put the outcome in the title, reason and scope in the description, and observable completion checks in `--acceptance-notes`.
+- Pass long, multiline, or technical text through a file or standard input, not an inline flag the shell can alter: `--description-file`, `--acceptance-notes-file`, `issues comment --body-file`, and `api --data-file`, with `-` for standard input. Write the file as UTF-8.
+- `issues update` sends only the flags given, so it keeps changes others made to other fields. When rewriting text based on an earlier `issues show --json`, pass that read's `item.version` with `--if-version`; on a conflict (status 409) nothing is written, so read the issue again, reconcile, and retry.
 - Reuse milestones for delivery outcomes and a small stable label vocabulary. Due dates are commitments; assign only when the responsible user is known and eligible. Set priority by impact and urgency, not age.
 - Use `backlog`, `ready`, `in_progress`, and `done` to reflect reality. Explain blocked work in a comment. After implementation, test the affected journey, add concise evidence using `issues comment --body-file <path> --json`, then mark done and read back the exact comment and status. Report only checks actually performed, distinguishing operator reports from independent verification.
 - Use JSON on writes as well as reads. Create/update/comment results retain their API envelope and resource IDs; use those returned identities for subsequent work. If delivery is uncertain after a connection failure, inspect the target before retrying a create or comment to avoid duplicates.
@@ -26,7 +28,7 @@ Use S2D as the durable development board when the user asks to manage work there
 
 ## Choose the interface
 
-Prefer friendly `issues`, `labels`, and `milestones` commands. The [command reference](references/commands.md) indexes every CLI command and flag, with scope rules, result shapes, clearing fields, and advanced filters. Confirm a flag in the installed CLI's `--help` before relying on it; do not invent flags.
+Prefer friendly `issues`, `labels`, and `milestones` commands. `issues list` filters by label, milestone, priority, assignee (including `me`), and due date as well as status and text. The [command reference](references/commands.md) indexes every CLI command and flag, with scope rules, result shapes, clearing fields, and advanced filters. Confirm a flag in the installed CLI's `--help` before relying on it; do not invent flags.
 
 For capabilities without friendly commands, inspect the [API contract](https://github.com/Winter-Harris-Engineering/S2D/blob/main/docs/api.md) and use `s2d api` through the same configured server and ordinary scoped credential. Paths are relative to `/api/v1` and omit the leading slash, such as `projects/PROJECT_ID/milestones`, so Git Bash on Windows passes them unchanged. API paths are unaffected by the active project. Follow `page.nextCursor` until the relevant set is complete. Do not bypass server permissions or send credentials to another host.
 

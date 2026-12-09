@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { verifyCLIJSONWrites, verifyOfflineCLIHelp } from './cli-contract';
+import { verifyCLIIssueTextFiltersAndVersions } from './cli-issues';
 import { scopeCommands, verifyCLIActiveProject } from './cli-project-scope';
 
 const cli = process.env.S2D_E2E_CLI;
@@ -252,6 +253,7 @@ test('organization workspaces and native CLI workflows', async ({ page, browser 
   expect(cliLogin.output()).not.toMatch(/accessToken|deviceCode/);
   verifyCLIJSONWrites(cli, cliEnvironment(), 'engineering-workspace');
   verifyCLIActiveProject(cli, cliEnvironment(), 'engineering-workspace', baseURL);
+  verifyCLIIssueTextFiltersAndVersions(cli!, cliEnvironment(), 'engineering-workspace', adminEmail.toLowerCase());
 
   expect(runCLI('whoami')).toContain(`${adminName} <${adminEmail.toLowerCase()}> (admin)`);
   expect(JSON.parse(runCLI('whoami', '--json'))).toMatchObject({ email: adminEmail.toLowerCase(), role: 'admin' });
@@ -726,6 +728,72 @@ test('organization workspaces and native CLI workflows', async ({ page, browser 
   await page.getByRole('button', { name: 'Clear' }).click();
   await page.getByRole('button', { name: /Release One · 0 open · 1 done/ }).click();
   await expect(page.getByText('Showing 1–1 of 1 issues')).toBeVisible();
+
+  // The label filter works from the keyboard and applies to the whole project.
+  await page.goto('/projects/' + cliProjectID);
+  const labelFilter = page.getByRole('textbox', { name: 'Filter by label' });
+  await labelFilter.focus();
+  await page.keyboard.type('Feat');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(labelFilter).toHaveValue('Feature');
+  await expect(page.getByText('Showing 1–1 of 1 issues')).toBeVisible();
+  await expect(page.getByText('Bootstrap project tracking from CLI', { exact: true })).toBeVisible();
+  await labelFilter.focus();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('No labels');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(labelFilter).toHaveValue('No labels');
+  const unlabeled = await page.evaluate(async (projectID) => {
+    const result = await (await fetch('/api/v1/projects/' + projectID + '/work-items?label=none&limit=1')).json() as { page: { total: number } };
+    return result.page.total;
+  }, cliProjectID);
+  expect(unlabeled).toBeGreaterThan(50);
+  expect(unlabeled).toBeLessThan(totalIssues);
+  await expect(page.getByText('Showing 1–50 of ' + unlabeled + ' issues')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear' }).click();
+  await expect(labelFilter).toHaveValue('');
+
+  // Saving the dialog after someone else changed another field keeps both changes.
+  const issueOne = () => JSON.parse(runCLI('issues', 'show', '--project', 'cli-project', '--number', '1', '--json')).item as { priority: string; acceptanceNotes: string; version: number };
+  await page.goto('/projects/' + cliProjectID + '/issues/1');
+  let conflictDialog = page.getByRole('dialog', { name: 'Issue #1' });
+  await expect(conflictDialog.getByRole('textbox', { name: /^Title/ })).toHaveValue('Bootstrap project tracking from CLI');
+  const openedVersion = issueOne().version;
+  expect(JSON.parse(runCLI('issues', 'update', '--project', 'cli-project', '--number', '1', '--priority', 'urgent', '--json')).item.version).toBe(openedVersion + 1);
+  await conflictDialog.getByLabel('Acceptance notes').fill('Browser and CLI changes both kept');
+  await conflictDialog.getByRole('button', { name: 'Save issue' }).click();
+  await expect(conflictDialog).toBeHidden();
+  expect(issueOne()).toMatchObject({ priority: 'urgent', acceptanceNotes: 'Browser and CLI changes both kept', version: openedVersion + 2 });
+
+  // After someone else changed the same field, the dialog shows the conflict and keeps the draft.
+  await page.goto('/projects/' + cliProjectID + '/issues/1');
+  conflictDialog = page.getByRole('dialog', { name: 'Issue #1' });
+  await expect(conflictDialog.getByLabel('Acceptance notes')).toHaveValue('Browser and CLI changes both kept');
+  runCLI('issues', 'update', '--project', 'cli-project', '--number', '1', '--acceptance-notes', 'Rewritten from the CLI');
+  await conflictDialog.getByLabel('Acceptance notes').fill('Rewritten in the browser');
+  await conflictDialog.getByRole('button', { name: 'Save issue' }).click();
+  await expect(conflictDialog.getByText('Acceptance notes changed since you opened it. Your draft is kept.')).toBeVisible();
+  await expect(conflictDialog.getByLabel('Acceptance notes')).toHaveValue('Rewritten in the browser');
+  await expect(conflictDialog.getByRole('button', { name: 'Save issue' })).toBeDisabled();
+  expect(issueOne().acceptanceNotes).toBe('Rewritten from the CLI');
+  await conflictDialog.getByRole('button', { name: 'Overwrite with my changes' }).click();
+  await expect(conflictDialog).toBeHidden();
+  expect(issueOne()).toMatchObject({ acceptanceNotes: 'Rewritten in the browser', priority: 'urgent' });
+
+  // Discarding the draft shows the other person's text.
+  await page.goto('/projects/' + cliProjectID + '/issues/1');
+  conflictDialog = page.getByRole('dialog', { name: 'Issue #1' });
+  await expect(conflictDialog.getByLabel('Acceptance notes')).toHaveValue('Rewritten in the browser');
+  runCLI('issues', 'update', '--project', 'cli-project', '--number', '1', '--acceptance-notes', 'Kept from the CLI');
+  await conflictDialog.getByLabel('Acceptance notes').fill('Discarded browser draft');
+  await conflictDialog.getByRole('button', { name: 'Save issue' }).click();
+  await conflictDialog.getByRole('button', { name: 'Discard my changes' }).click();
+  await expect(conflictDialog.getByLabel('Acceptance notes')).toHaveValue('Kept from the CLI');
+  await page.keyboard.press('Escape');
+  await expect(conflictDialog).toBeHidden();
+  expect(issueOne().acceptanceNotes).toBe('Kept from the CLI');
 
   const disposable = runCLI('issues', 'create', '--project', 'cli-project', '--title', 'Disposable CLI issue');
   const disposableNumber = disposable.match(/Created #(\d+)/)?.[1];

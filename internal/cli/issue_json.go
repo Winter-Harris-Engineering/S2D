@@ -14,7 +14,7 @@ func (runner *Runner) showIssueJSON(ctx context.Context, config Config, project 
 		Item json.RawMessage `json:"item"`
 	}
 	if err := runner.request(ctx, config, http.MethodGet, base+"/by-number/"+strconv.FormatInt(number, 10), nil, &detail); err != nil {
-		return err
+		return issueLookupError(err, project, number)
 	}
 	var identity struct {
 		ID string `json:"id"`

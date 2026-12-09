@@ -70,7 +70,7 @@ Setup, browser login, device-start, Microsoft and GitHub start/callback, and acc
 | `PATCH`, `DELETE` | `/projects/{id}/milestones/{milestoneId}` | Update/close or delete a milestone |
 | `GET`, `POST` | `/projects/{id}/work-items` | List, search, or filter project work items; create an item |
 | `GET`, `DELETE` | `/projects/{id}/work-items/by-number/{number}` | Read an issue by project-local number, or permanently delete it (editor/owner/admin) |
-| `PATCH` | `/projects/{id}/work-items/{workItemId}` | Update a work item |
+| `PATCH` | `/projects/{id}/work-items/{workItemId}` | Update the fields a request sends; `ifVersion` makes the update conditional |
 | `GET` | `/projects/{id}/work-items/{workItemId}/activity` | List durable creation and change activity |
 | `GET`, `POST` | `/projects/{id}/work-items/{workItemId}/comments` | List or add discussion comments |
 | `DELETE` | `/projects/{id}/work-items/{workItemId}/comments/{commentId}` | Delete an authored comment, or any comment as an administrator |
@@ -80,9 +80,29 @@ Setup, browser login, device-start, Microsoft and GitHub start/callback, and acc
 | `GET` | `/projects/{id}/teams` | List project team grants |
 | `PUT`, `DELETE` | `/projects/{id}/teams/{teamId}` | Owner/admin team access management |
 
-Work items have a project-local number, title, description, acceptance notes, status (`backlog`, `ready`, `in_progress`, or `done`), priority (`low`, `medium`, `high`, or `urgent`), optional assignee, due date, milestone, labels, creator, timestamps, comments, and immutable activity. Referenced labels and milestones must belong to the same project. Assignees must be enabled effective project members.
+Work items have a project-local number, title, description, acceptance notes, status (`backlog`, `ready`, `in_progress`, or `done`), priority (`low`, `medium`, `high`, or `urgent`), optional assignee, due date, milestone, labels, creator, timestamps, version, comments, and immutable activity. Referenced labels and milestones must belong to the same project. Assignees must be enabled effective project members; another assignee returns `400`.
 
-Work-item listing also accepts `status`, `priority`, `assignee` (`assignee=unassigned` selects unassigned items), `milestone` (milestone ID or `none`), and `due` (`overdue` or `upcoming`) filters. A due filter requires `today=YYYY-MM-DD`; the browser supplies its local calendar day and stored due dates are compared by their UTC date component. Completed work items are excluded from due-date triage. Filters and `q` apply to the full project before cursor pagination. Milestone list responses include whole-project `openCount` and `doneCount`; create/update responses do not recalculate these aggregates. Read the list after a mutation when current progress is needed. A by-number lookup enforces the same project read permission as listing.
+Work-item objects in list, by-number, create, and update responses include `milestoneId` and `assigneeId` when set, and beside them `milestone` (`id`, `title`, `closed`) and `assignee` (`id`, `displayName`, `email`), the same user fields project readers see on comments and activity.
+
+Work-item listing accepts `q`, `limit`, `cursor`, `status`, `priority`, `assignee` (user ID, or `unassigned`), `milestone` (milestone ID or `none`), `label` (label ID or `none` for items without labels), and `due` (`overdue` or `upcoming`). Any other query parameter returns `400` and names it, so a misspelled filter cannot return every item. Labels and milestones match by ID, not name. A due filter requires `today=YYYY-MM-DD`; the browser supplies its local calendar day and stored due dates are compared by their UTC date component. Completed work items are excluded from due-date triage. Filters and `q` apply to the full project before cursor pagination. Milestone list responses include whole-project `openCount` and `doneCount`; create/update responses do not recalculate these aggregates. Read the list after a mutation when current progress is needed. A by-number lookup enforces the same project read permission as listing.
+
+### Partial and conditional updates
+
+A work-item `PATCH` changes only the fields the request sends; omitted fields keep their values. Validation applies to the fields sent: `title`, `status`, and `priority` may not be empty when present, an empty string clears `description`, `acceptanceNotes`, `assigneeId`, `milestoneId`, or `dueAt`, `labelIds: []` removes every label, and an explicit `null` clears the field like an empty value. Clients that send every field keep working. A request that changes nothing returns the item unchanged and writes no activity.
+
+Each work item has a `version`, 1 when created, that rises by one with every change to its fields or labels, including when a deleted label or milestone, or an assignee losing project access, changes it. Send `ifVersion` with the version you read to make an update conditional:
+
+```json
+{ "description": "Revised scope", "ifVersion": 4 }
+```
+
+If the item is no longer at that version, nothing is written and the response is `409` with the current item as an extension member, so a client can compare and retry without another read:
+
+```json
+{ "status": 409, "detail": "issue #12 is at version 5, not 4; someone changed it after you read it, so read it again before updating", "item": { "id": "…", "version": 5 } }
+```
+
+`ifVersion` must be a positive integer. Servers before 0.2.0 replace every field on `PATCH` and reject `ifVersion` as an unknown field with `400`.
 
 Deleting an issue is irreversible: associated comments, activity, and label links cascade, while an attributed audit event remains. A project-scoped number is never reused, even when the highest-numbered issue is deleted. An outsider cannot see the issue; a viewer cannot delete it. The CLI requires an additional `--confirm` flag before sending the DELETE request.
 

@@ -26,6 +26,7 @@ var migrations = []migration{
 	{10, "User deletion with retained history", userDeletionMigration},
 	{11, "GitHub sign-in", githubSSOMigration},
 	{12, "Update settings", updateSettingsMigration},
+	{13, "Issue versions", workItemVersionsMigration},
 }
 
 func applyMigrations(ctx context.Context, db *sql.DB, now func() time.Time) error {

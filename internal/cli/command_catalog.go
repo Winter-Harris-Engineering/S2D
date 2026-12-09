@@ -17,10 +17,12 @@ var (
 	issueOptions  = []commandOption{
 		{"title", "string", "", "Issue title; required when creating"},
 		{"description", "string", "", "Issue description; an empty string clears it when updating"},
+		{"description-file", "string", "", "Read the description from a UTF-8 file, or - for standard input; at most 10,000 bytes"},
 		{"acceptance-notes", "string", "", "Completion criteria; an empty string clears them when updating"},
+		{"acceptance-notes-file", "string", "", "Read the acceptance notes from a UTF-8 file, or - for standard input; at most 10,000 bytes"},
 		{"status", "string", "", "backlog, ready, in_progress, or done"},
 		{"priority", "string", "", "low, medium, high, or urgent"},
-		{"assignee", "string", "", "Project member email or ID; none clears the assignment"},
+		{"assignee", "string", "", "Project member email or ID, or me; none clears the assignment"},
 		{"due", "string", "", "YYYY-MM-DD or RFC3339; none clears the due date"},
 		{"milestone", "string", "", "Milestone title or ID; none clears it"},
 		{"labels", "string", "", "Comma-separated label names or IDs; none clears all labels"},
@@ -39,9 +41,19 @@ func issueCommandOptions(create bool) []commandOption {
 			}
 		}
 	} else {
-		result = append(result, numberOption)
+		result = append(result, numberOption, commandOption{"if-version", "int", "", "Update only if the issue is still at this version, from issues show --json; requires S2D server 0.2.0 or later"})
 	}
 	return result
+}
+
+// Text file flags read UTF-8, or standard input for -, before any request.
+const textFileNotes = "A file flag reads UTF-8 text, or standard input for -; only one flag can read standard input. It removes a UTF-8 byte-order mark, converts CRLF line endings to LF, and fails before any request when the file is empty, too long, not UTF-8, or contains a NUL byte. It cannot be combined with its inline flag."
+
+func apiDataOptions() []commandOption {
+	return []commandOption{
+		{"data", "string", "", "JSON request body; quote it for your shell"},
+		{"data-file", "string", "", "Read the JSON request body from a UTF-8 file, or - for standard input; at most 1 MiB"},
+	}
 }
 
 var commandCatalog = map[string]commandSpec{
@@ -125,7 +137,8 @@ var commandCatalog = map[string]commandSpec{
 	"projects create": {
 		usage:    "projects create --organization <slug-or-id> --name <name> [options]",
 		summary:  "Create a project in an accessible organization.",
-		options:  []commandOption{{"organization", "string", "", "Required organization slug or ID"}, {"name", "string", "", "Required project name; the server generates its slug"}, {"description", "string", "", "Project description"}},
+		options:  []commandOption{{"organization", "string", "", "Required organization slug or ID"}, {"name", "string", "", "Required project name; the server generates its slug"}, {"description", "string", "", "Project description"}, {"description-file", "string", "", "Read the description from a UTF-8 file, or - for standard input; at most 2,000 bytes"}},
+		notes:    textFileNotes,
 		output:   `The API response envelope: {"project":{…}}.`,
 		examples: []string{`s2d projects create --organization engineering --name "Delivery" --json`},
 	},
@@ -134,12 +147,17 @@ var commandCatalog = map[string]commandSpec{
 		summary: "Inspect and manage numbered project issues.",
 	},
 	"issues list": {
-		usage:    "issues list [--project <name-or-slug-or-id>] [options]",
-		summary:  "List all matching issues, following every page.",
-		options:  []commandOption{projectOption, {"query", "string", "", "Search issue titles and descriptions"}, {"status", "string", "", "Filter by backlog, ready, in_progress, or done"}},
-		notes:    "Use s2d api get for priority, milestone, assignee and due filters. Use --project or an optional active project selected with s2d projects use.",
+		usage:   "issues list [--project <name-or-slug-or-id>] [options]",
+		summary: "List all matching issues, following every page.",
+		options: []commandOption{projectOption, {"query", "string", "", "Search issue numbers, titles, descriptions, and acceptance notes"}, {"status", "string", "", "Filter by backlog, ready, in_progress, or done"},
+			{"priority", "string", "", "Filter by low, medium, high, or urgent"},
+			{"label", "string", "", "Filter by label name or ID, or none for issues without labels; requires S2D server 0.2.0 or later"},
+			{"milestone", "string", "", "Filter by milestone title or ID, or none for issues without one"},
+			{"assignee", "string", "", "Filter by project member email or ID, me, or unassigned"},
+			{"due", "string", "", "overdue or upcoming, by your local calendar day; excludes done issues"}},
+		notes:    "Filters combine and apply to the whole project before paging. An unknown label, milestone, or assignee fails instead of listing nothing. Use --project or an optional active project selected with s2d projects use.",
 		output:   "An array of complete issue objects, including [] when empty.",
-		examples: []string{`s2d issues list --project s2d --status ready --query "login" --json`},
+		examples: []string{`s2d issues list --project s2d --status ready --query "login" --json`, `s2d issues list --project s2d --label cli --milestone "Version one" --assignee me --json`, "s2d issues list --project s2d --priority high --due overdue"},
 	},
 	"issues show": {
 		usage:    "issues show [--project <name-or-slug-or-id>] --number <number> [options]",
@@ -152,22 +170,23 @@ var commandCatalog = map[string]commandSpec{
 		usage:    "issues create [--project <name-or-slug-or-id>] --title <title> [options]",
 		summary:  "Create a numbered issue with optional planning fields.",
 		options:  issueCommandOptions(true),
-		notes:    "Assignees must be eligible project members; labels and milestones must belong to this project. Date-only values use noon UTC.",
+		notes:    "Assignees must be eligible project members; labels and milestones must belong to this project. Date-only values use noon UTC. " + textFileNotes,
 		output:   `The API response envelope: {"item":{…}}.`,
-		examples: []string{`s2d issues create --project s2d --title "Improve login" --priority high --labels cli --json`},
+		examples: []string{`s2d issues create --project s2d --title "Improve login" --priority high --labels cli --json`, `s2d issues create --project s2d --title "Improve login" --description-file plan.md --acceptance-notes-file checks.md --json`},
 	},
 	"issues update": {
 		usage:    "issues update [--project <name-or-slug-or-id>] --number <number> [options]",
 		summary:  "Update an issue while preserving omitted fields.",
 		options:  issueCommandOptions(false),
-		notes:    "At least one changed field is required. Use none to clear optional references/dates and an empty string to clear description or acceptance notes. Date-only values use noon UTC.",
-		output:   `The API response envelope: {"item":{…}}.`,
-		examples: []string{"s2d issues update --project s2d --number 12 --status done --json", "s2d issues update --project s2d --number 12 --assignee none --labels none"},
+		notes:    "At least one changed field is required, and only the fields given are sent, so changes others made to other fields stay. Use none to clear optional references/dates and an empty string to clear description or acceptance notes. Date-only values use noon UTC. When you rewrite text based on an earlier read, pass that read's version with --if-version: if the issue changed since, nothing is written and the command fails, naming the current version (status 409 with --json). " + textFileNotes,
+		output:   `The API response envelope: {"item":{…}}, including the new version.`,
+		examples: []string{"s2d issues update --project s2d --number 12 --status done --json", "s2d issues update --project s2d --number 12 --assignee none --labels none", "s2d issues update --project s2d --number 12 --description-file plan.md --if-version 4 --json"},
 	},
 	"issues comment": {
 		usage:    "issues comment [--project <name-or-slug-or-id>] --number <number> (--body <text>|--body-file <path>) [options]",
 		summary:  "Add a comment to a project issue.",
-		options:  []commandOption{projectOption, numberOption, {"body", "string", "", "Nonblank comment text; mutually exclusive with --body-file"}, {"body-file", "string", "", "Read nonblank UTF-8 text from a file, at most 5000 bytes"}},
+		options:  []commandOption{projectOption, numberOption, {"body", "string", "", "Nonblank comment text; mutually exclusive with --body-file"}, {"body-file", "string", "", "Read nonblank UTF-8 text from a file, or - for standard input; at most 5,000 bytes"}},
+		notes:    textFileNotes,
 		output:   `The API response envelope: {"comment":{…}}.`,
 		examples: []string{"s2d issues comment --project s2d --number 12 --body-file evidence.txt --json"},
 	},
@@ -218,15 +237,16 @@ var commandCatalog = map[string]commandSpec{
 	"milestones create": {
 		usage:    "milestones create [--project <name-or-slug-or-id>] --title <title> [options]",
 		summary:  "Create an open milestone.",
-		options:  []commandOption{projectOption, {"title", "string", "", "Required milestone title"}, {"description", "string", "", "Milestone description"}, {"due", "string", "", "YYYY-MM-DD or RFC3339; date-only values use noon UTC"}},
+		options:  []commandOption{projectOption, {"title", "string", "", "Required milestone title"}, {"description", "string", "", "Milestone description"}, {"description-file", "string", "", "Read the description from a UTF-8 file, or - for standard input; at most 2,000 bytes"}, {"due", "string", "", "YYYY-MM-DD or RFC3339; date-only values use noon UTC"}},
+		notes:    textFileNotes,
 		output:   `The API response envelope: {"milestone":{…}}.`,
 		examples: []string{`s2d milestones create --project s2d --title "Version one" --due 2026-12-01 --json`},
 	},
 	"milestones update": {
 		usage:    "milestones update [--project <name-or-slug-or-id>] --milestone <title-or-id> [options]",
 		summary:  "Update a milestone while preserving omitted fields.",
-		options:  []commandOption{projectOption, {"milestone", "string", "", "Required milestone title or ID; use an ID if ambiguous"}, {"title", "string", "", "New title"}, {"description", "string", "", "New description; an empty string clears it"}, {"due", "string", "", "YYYY-MM-DD, RFC3339, or none to clear; date-only uses noon UTC"}, {"closed", "bool", "", "Close with --closed; reopen with --closed=false"}},
-		notes:    "At least one changed field is required. Boolean values use =true or =false, not a separate argument.",
+		options:  []commandOption{projectOption, {"milestone", "string", "", "Required milestone title or ID; use an ID if ambiguous"}, {"title", "string", "", "New title"}, {"description", "string", "", "New description; an empty string clears it"}, {"description-file", "string", "", "Read the new description from a UTF-8 file, or - for standard input; at most 2,000 bytes"}, {"due", "string", "", "YYYY-MM-DD, RFC3339, or none to clear; date-only uses noon UTC"}, {"closed", "bool", "", "Close with --closed; reopen with --closed=false"}},
+		notes:    "At least one changed field is required. Boolean values use =true or =false, not a separate argument. " + textFileNotes,
 		output:   `The API response envelope: {"milestone":{…}}.`,
 		examples: []string{`s2d milestones update --project s2d --milestone "Version one" --closed --json`, `s2d milestones update --project s2d --milestone "Version one" --closed=false --due none`},
 	},
@@ -251,21 +271,24 @@ var commandCatalog = map[string]commandSpec{
 	"api post": {
 		usage:    "api post <resource-path> [options]",
 		summary:  "Create or invoke a native API resource.",
-		options:  []commandOption{{"data", "string", "", "JSON request body; quote it for your shell"}},
+		options:  apiDataOptions(),
+		notes:    textFileNotes,
 		output:   "Native JSON response; null for HTTP 204. --json is optional because API commands always emit JSON.",
-		examples: []string{`s2d api post projects/PROJECT_ID/labels --data '{"name":"CLI","color":"#0891b2"}'`},
+		examples: []string{`s2d api post projects/PROJECT_ID/labels --data '{"name":"CLI","color":"#0891b2"}'`, "s2d api post projects/PROJECT_ID/work-items --data-file issue.json"},
 	},
 	"api patch": {
 		usage:    "api patch <resource-path> [options]",
 		summary:  "Update a native API resource.",
-		options:  []commandOption{{"data", "string", "", "JSON request body; quote it for your shell"}},
+		options:  apiDataOptions(),
+		notes:    textFileNotes,
 		output:   "Native JSON response; null for HTTP 204. --json is optional.",
 		examples: []string{`s2d api patch projects/PROJECT_ID/work-items/ITEM_ID --data '{"title":"Revised"}'`},
 	},
 	"api put": {
 		usage:    "api put <resource-path> [options]",
 		summary:  "Set a native API resource or access grant.",
-		options:  []commandOption{{"data", "string", "", "JSON request body; quote it for your shell"}},
+		options:  apiDataOptions(),
+		notes:    textFileNotes,
 		output:   "Native JSON response; null for HTTP 204. --json is optional.",
 		examples: []string{`s2d api put projects/PROJECT_ID/members/USER_ID --data '{"role":"viewer"}'`},
 	},

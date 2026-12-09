@@ -207,6 +207,11 @@ func TestIssueWorkflows(t *testing.T) {
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"id": "issue-id", "number": 7, "title": "Clean project UI", "description": "Remove noise", "status": "ready", "priority": "high", "assigneeId": "member-id", "acceptanceNotes": "Done means tested", "dueAt": "2026-10-01T12:00:00Z", "milestoneId": "milestone-id", "labels": []map[string]string{{"id": "label-id", "name": "feature"}}}}})
+		case "/api/v1/health":
+			// A 0.1.2 server replaces every field, so the CLI sends the whole issue.
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "service": "s2d", "apiVersion": "v1", "version": "0.1.2"})
+		case "/api/v1/projects/project-id/work-items/by-number/7":
+			_ = json.NewEncoder(w).Encode(map[string]any{"item": map[string]any{"id": "issue-id", "number": 7, "title": "Clean project UI", "description": "Remove noise", "status": "ready", "priority": "high", "assigneeId": "member-id", "acceptanceNotes": "Done means tested", "dueAt": "2026-10-01T12:00:00Z", "milestoneId": "milestone-id", "labels": []map[string]string{{"id": "label-id", "name": "feature"}}}})
 		case "/api/v1/projects/project-id/work-items/issue-id":
 			if r.Method != http.MethodPatch {
 				t.Fatalf("unexpected issue method %s", r.Method)

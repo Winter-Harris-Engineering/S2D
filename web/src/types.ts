@@ -76,12 +76,16 @@ export interface WorkItem {
   status: WorkItemStatus;
   priority: WorkItemPriority;
   assigneeId?: string;
+  assignee?: { id: string; displayName: string; email: string };
   milestoneId?: string;
+  milestone?: { id: string; title: string; closed: boolean };
   dueAt?: string;
   labels: ProjectLabel[];
   creatorId: string;
   createdAt: string;
   updatedAt: string;
+  // Rises by one with every change; updates name the version they started from.
+  version: number;
 }
 
 export interface WorkItemActivity {

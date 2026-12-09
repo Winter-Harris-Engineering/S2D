@@ -5,13 +5,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 type issueLabelSummary struct {
@@ -41,7 +38,6 @@ func (runner *Runner) commentIssue(ctx context.Context, config Config, args []st
 	flags := newCommandFlags("issues comment")
 	number := flags.Int64("number")
 	body := flags.String("body")
-	bodyFile := flags.String("body-file")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -53,23 +49,8 @@ func (runner *Runner) commentIssue(ctx context.Context, config Config, args []st
 	if provided["body"] == provided["body-file"] {
 		return errors.New("provide exactly one of --body or --body-file")
 	}
-	if provided["body-file"] {
-		file, err := os.Open(*bodyFile)
-		if err != nil {
-			return fmt.Errorf("read comment file: %w", err)
-		}
-		defer file.Close()
-		content, err := io.ReadAll(io.LimitReader(file, 5001))
-		if err != nil {
-			return fmt.Errorf("read comment file: %w", err)
-		}
-		if len(content) > 5000 {
-			return errors.New("comment file must not exceed 5000 bytes")
-		}
-		if !utf8.Valid(content) {
-			return errors.New("comment file must be UTF-8")
-		}
-		*body = string(content)
+	if err := runner.readTextFiles(flags, textSource{"body", "body-file", commentLimit, false}); err != nil {
+		return err
 	}
 	if strings.TrimSpace(*body) == "" {
 		return errors.New("comment body must not be empty")

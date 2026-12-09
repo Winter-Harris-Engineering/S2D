@@ -14,7 +14,7 @@ export function verifyOfflineCLIHelp(cli: string, env: NodeJS.ProcessEnv) {
     expect(result.stdout).toMatch(/Options:|Commands:/);
   }
   const help = spawnSync(cli, ['help', 'issues', 'update'], { env: offline, encoding: 'utf8' });
-  for (const option of ['acceptance-notes', 'assignee', 'due', 'labels', 'milestone', 'number', 'priority', 'project', 'status', 'title', 'json']) expect(help.stdout).toContain('-' + option);
+  for (const option of ['acceptance-notes', 'acceptance-notes-file', 'assignee', 'description-file', 'due', 'if-version', 'labels', 'milestone', 'number', 'priority', 'project', 'status', 'title', 'json']) expect(help.stdout).toContain('-' + option);
   expect(help.stdout).toContain('Examples:');
   const failure = spawnSync(cli, ['issues', 'create', '--project', 'missing', '--title', 'Issue', '--json'], { env: offline, encoding: 'utf8' });
   expect(failure.status).toBe(1);

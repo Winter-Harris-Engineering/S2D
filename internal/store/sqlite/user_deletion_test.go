@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -262,6 +263,7 @@ func TestUserDeletionMigrationFailureRollsBackAndRetries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	beginCurrentIssueWrites(t, s.db)
 	admin, err := s.BootstrapAdmin(ctx, "Admin", "admin@test.com", "hash")
 	if err != nil {
 		t.Fatal(err)
@@ -281,6 +283,7 @@ func TestUserDeletionMigrationFailureRollsBackAndRetries(t *testing.T) {
 	if _, err = s.CreateWorkItemComment(ctx, project.ID, item.ID, admin.ID, "Preserve"); err != nil {
 		t.Fatal(err)
 	}
+	endCurrentIssueWrites(t, s.db)
 	tables := []string{"work_items", "work_item_activity", "work_item_comments", "projects", "schema_migrations"}
 	before := snapshotSQLiteTables(t, s.db, tables)
 	if _, err = s.db.Exec(`CREATE TRIGGER fail_migration10 BEFORE INSERT ON schema_migrations WHEN NEW.version=10 BEGIN SELECT RAISE(ABORT,'migration failure'); END`); err != nil {
@@ -299,7 +302,12 @@ func TestUserDeletionMigrationFailureRollsBackAndRetries(t *testing.T) {
 	if err = applyMigrations(ctx, s.db, s.now); err != nil {
 		t.Fatal(err)
 	}
-	if got := snapshotSQLiteTables(t, s.db, tables[:4]); !reflect.DeepEqual(got, map[string][][]any{"work_items": before["work_items"], "work_item_activity": before["work_item_activity"], "work_item_comments": before["work_item_comments"], "projects": before["projects"]}) {
+	// Migration 13 later appends each issue's version, starting at 1.
+	retained := [][]any{}
+	for _, row := range before["work_items"] {
+		retained = append(retained, append(slices.Clone(row), int64(1)))
+	}
+	if got := snapshotSQLiteTables(t, s.db, tables[:4]); !reflect.DeepEqual(got, map[string][][]any{"work_items": retained, "work_item_activity": before["work_item_activity"], "work_item_comments": before["work_item_comments"], "projects": before["projects"]}) {
 		t.Fatal("retry lost data")
 	}
 	if err = s.Verify(ctx); err != nil {

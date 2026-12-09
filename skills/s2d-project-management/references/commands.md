@@ -1,6 +1,6 @@
 # S2D CLI project-management reference
 
-This reference targets the S2D CLI v0.1.1 or later. Check `s2d version --json` and the installed CLI's `--help` before relying on a flag. `s2d update --check --json` reports whether a newer CLI release exists. In an S2D source checkout, `make cli` builds Linux/Windows AMD64/ARM64 clients; the Linux AMD64 executable is `bin/cli/s2d-linux-amd64`.
+This reference targets the S2D CLI v0.2.0 or later. Check `s2d version --json` and the installed CLI's `--help` before relying on a flag. `s2d update --check --json` reports whether a newer CLI release exists. In an S2D source checkout, `make cli` builds Linux/Windows AMD64/ARM64 clients; the Linux AMD64 executable is `bin/cli/s2d-linux-amd64`.
 
 Replace `PROJECT_ID`, `ISSUE_NUMBER`, and other uppercase placeholders with verified values before running commands. Write examples require the corresponding task authorization; example evidence must be replaced with actual results.
 
@@ -18,27 +18,27 @@ Every command except `help` accepts `--json`. Project-scoped commands take `--pr
 | `s2d update` | `--check`, `--version X.Y.Z` (permits a downgrade), `--release-api <url>` (release mirror for tests) |
 | `s2d organizations list` | None |
 | `s2d projects list` | None |
-| `s2d projects create` | `--organization <slug-or-id>` and `--name` (required), `--description` |
+| `s2d projects create` | `--organization <slug-or-id>` and `--name` (required), `--description` or `--description-file` |
 | `s2d projects use <name-or-slug-or-id>` | None; the only command that saves a default project |
 | `s2d projects current` | None |
 | `s2d projects clear` | None |
-| `s2d issues list` | `--project`, `--query`, `--status` |
+| `s2d issues list` | `--project`, `--query`, `--status`, `--priority`, `--label <name-or-id-or-none>`, `--milestone <title-or-id-or-none>`, `--assignee <email-or-id-or-me-or-unassigned>`, `--due overdue\|upcoming` |
 | `s2d issues show` | `--project`, `--number` (required) |
-| `s2d issues create` | `--project`, `--title` (required), `--description`, `--acceptance-notes`, `--status`, `--priority`, `--assignee`, `--due`, `--milestone`, `--labels` |
-| `s2d issues update` | `--project`, `--number` (required), and at least one of `--title`, `--description`, `--acceptance-notes`, `--status`, `--priority`, `--assignee`, `--due`, `--milestone`, `--labels` |
+| `s2d issues create` | `--project`, `--title` (required), `--description` or `--description-file`, `--acceptance-notes` or `--acceptance-notes-file`, `--status`, `--priority`, `--assignee`, `--due`, `--milestone`, `--labels` |
+| `s2d issues update` | `--project`, `--number` (required), at least one of `--title`, `--description`, `--description-file`, `--acceptance-notes`, `--acceptance-notes-file`, `--status`, `--priority`, `--assignee`, `--due`, `--milestone`, `--labels`, and optionally `--if-version` |
 | `s2d issues comment` | `--project`, `--number` (required), exactly one of `--body` or `--body-file` |
 | `s2d issues delete` | `--project`, `--number` and `--confirm` (required) |
 | `s2d labels list` | `--project` |
 | `s2d labels create` | `--project`, `--name` and `--color` (required) |
 | `s2d labels delete` | `--project`, `--label <name-or-id>` (required) |
 | `s2d milestones list` | `--project` |
-| `s2d milestones create` | `--project`, `--title` (required), `--description`, `--due` |
-| `s2d milestones update` | `--project`, `--milestone <title-or-id>` (required), and at least one of `--title`, `--description`, `--due`, `--closed` |
+| `s2d milestones create` | `--project`, `--title` (required), `--description` or `--description-file`, `--due` |
+| `s2d milestones update` | `--project`, `--milestone <title-or-id>` (required), and at least one of `--title`, `--description`, `--description-file`, `--due`, `--closed` |
 | `s2d milestones delete` | `--project`, `--milestone <title-or-id>` (required) |
 | `s2d api get <path>` | None; always emits JSON |
-| `s2d api post <path>` | `--data <json>` |
-| `s2d api patch <path>` | `--data <json>` |
-| `s2d api put <path>` | `--data <json>` |
+| `s2d api post <path>` | `--data <json>` or `--data-file <path>` |
+| `s2d api patch <path>` | `--data <json>` or `--data-file <path>` |
+| `s2d api put <path>` | `--data <json>` or `--data-file <path>` |
 | `s2d api delete <path>` | None; the method is the confirmation |
 
 ## Connection and identity
@@ -79,12 +79,16 @@ Every issue/label/milestone action uses explicit `--project` first, otherwise th
 s2d milestones list --project PROJECT_ID --json
 s2d labels list --project PROJECT_ID --json
 s2d issues list --project PROJECT_ID --query login --status ready --json
+s2d issues list --project PROJECT_ID --label LABEL_NAME --milestone "First release" --assignee me --priority high --json
+s2d issues list --project PROJECT_ID --due overdue --json
 s2d issues show --project PROJECT_ID --number ISSUE_NUMBER --json
 s2d projects create --organization ORGANIZATION_ID --name "Delivery Planner" --description "Release planning" --json
 s2d labels create --project PROJECT_ID --name reliability --color '#7950f2' --json
 s2d milestones create --project PROJECT_ID --title "First release" --due YYYY-MM-DD --json
 s2d issues create --project PROJECT_ID --title "Restore sign-in" --description "Reproduce and fix the reported failure." --acceptance-notes "Browser and CLI sign-in pass with the affected account type." --priority high --milestone "First release" --labels reliability --json
-s2d issues update --project PROJECT_ID --number ISSUE_NUMBER --status in_progress --assignee person@example.com --json
+s2d issues create --project PROJECT_ID --title "Restore sign-in" --description-file description.md --acceptance-notes-file acceptance.md --priority high --json
+s2d issues update --project PROJECT_ID --number ISSUE_NUMBER --status in_progress --assignee me --json
+s2d issues update --project PROJECT_ID --number ISSUE_NUMBER --description-file description.md --if-version VERSION --json
 s2d milestones update --project PROJECT_ID --milestone MILESTONE_ID --due none --json
 s2d milestones update --project PROJECT_ID --milestone MILESTONE_ID --closed --json
 ```
@@ -97,11 +101,13 @@ s2d issues update --project PROJECT_ID --number ISSUE_NUMBER --status done --jso
 s2d issues show --project PROJECT_ID --number ISSUE_NUMBER --json
 ```
 
-- `issues create` requires a title and resolved scope (explicit or active); defaults are `backlog` and `medium`. `issues update` requires a positive project-local number and at least one field; omitted fields are preserved.
-- Status values: `backlog`, `ready`, `in_progress`, `done`. Priorities: `low`, `medium`, `high`, `urgent`. Friendly issue list filters are only `--query` and `--status`; use the API for other filters.
-- Planning fields: `--description`, `--acceptance-notes`, `--due`, `--milestone <title-or-id>`, `--labels <comma-separated-names-or-ids>` (at most 20), and `--assignee <email-or-id>`. Labels/milestones must belong to this project; assignees must be enabled effective project members. Prefer IDs when names are ambiguous.
+- `issues create` requires a title and resolved scope (explicit or active); defaults are `backlog` and `medium`. `issues update` requires a positive project-local number and at least one field, and sends only the fields given, so changes others made to other fields are kept.
+- Every issue has a `version` that rises with each change. When rewriting text based on an earlier `issues show --json`, pass that `item.version` with `--if-version`. If the issue changed since, nothing is written and the command fails with status 409, naming the current version: read the issue again, merge, and retry. `--if-version` and `--label` need S2D server 0.2.0 or later; with an older server they fail with a `requires S2D server 0.2.0 or later` message.
+- Status values: `backlog`, `ready`, `in_progress`, `done`. Priorities: `low`, `medium`, `high`, `urgent`. `issues list` filters by `--query`, `--status`, `--priority`, `--label`, `--milestone`, `--assignee`, and `--due`; they combine and apply to the whole project. `--label` and `--milestone` take a name, title, or ID, or `none`; `--assignee` takes an email, ID, `me`, or `unassigned`; `--due` is `overdue` or `upcoming` by the local date. An unknown label, milestone, or assignee fails instead of listing nothing.
+- Planning fields: `--description`, `--acceptance-notes`, `--due`, `--milestone <title-or-id>`, `--labels <comma-separated-names-or-ids>` (at most 20), and `--assignee <email-or-id-or-me>`. Labels/milestones must belong to this project; assignees must be enabled effective project members. Prefer IDs when names are ambiguous. Issue JSON names the milestone and assignee beside their IDs.
+- Pass long, multiline, or technical text through a file instead of an inline flag, so the shell cannot change backticks, `$`, or quotes: `--description-file`, `--acceptance-notes-file`, `--body-file`, and `api --data-file`, with `-` for standard input (one flag per command). Files must be UTF-8; a byte-order mark is removed and CRLF becomes LF. Missing, empty, oversize, UTF-16, non-UTF-8, and NUL-containing files fail before any request. Clear a field with an empty inline value, such as `--description ""`, never an empty file.
 - Issue and milestone due dates accept `YYYY-MM-DD` or RFC3339; date-only values use noon UTC. Use an agreed date, not a copied example deadline. Clear with `--due none`, `--assignee none`, `--milestone none`, or `--labels none`. Empty strings clear description/acceptance notes.
-- Comments accept exactly one of `--body` or `--body-file`. The body must be nonblank and at most 5000 bytes; file text must also be UTF-8. Use a file for multiline evidence so shell quoting does not alter it.
+- Comments accept exactly one of `--body` or `--body-file`. The body must be nonblank and at most 5000 bytes. Use a file for multiline evidence so shell quoting does not alter it.
 - The server limits issue titles to 200 bytes, issue descriptions and acceptance notes to 10000 bytes, and milestone descriptions to 2000 bytes.
 - `milestones update` matches `--milestone` by title (case-insensitive) or ID and accepts a new title, description, due date, and `--closed` or `--closed=false`. Read milestone lists for whole-project `openCount`/`doneCount`; mutation results do not recalculate progress.
 - `labels create` needs a six-digit hex color; quote `#RRGGBB` so the shell does not treat it as a comment.
@@ -156,15 +162,18 @@ s2d api get 'projects/PROJECT_ID/work-items?limit=100&cursor=URL_ENCODED_CURSOR'
 s2d api get 'projects/PROJECT_ID/members'
 ```
 
-Replace `YYYY-MM-DD` with the relevant user's current calendar day and URL-encode query values. Work-item filters are `q` (at most 200 characters), `status`, `priority`, `assignee` (user ID or `unassigned`), `milestone` (ID or `none`), and `due` (`overdue` or `upcoming`). Due filters require `today` and exclude completed issues. Filters apply before pagination. Paged collections, such as organizations, projects, and work items, accept `limit` 1–100 (default 50); follow each opaque `page.nextCursor` while retaining the same filters. Label, milestone, member, comment, and activity lists return the complete set. Milestone listing returns whole-project progress counts.
+Prefer the `issues list` filters, which resolve names and follow every page. Replace `YYYY-MM-DD` with the relevant user's current calendar day and URL-encode query values. Work-item filters are `q` (at most 200 characters), `status`, `priority`, `assignee` (user ID or `unassigned`), `milestone` (ID or `none`), `label` (ID or `none`; server 0.2.0 or later), and `due` (`overdue` or `upcoming`). Labels and milestones match by ID only. An unknown parameter returns 400 on server 0.2.0 or later. Due filters require `today` and exclude completed issues. Filters apply before pagination. Paged collections, such as organizations, projects, and work items, accept `limit` 1–100 (default 50); follow each opaque `page.nextCursor` while retaining the same filters. Label, milestone, member, comment, and activity lists return the complete set. Milestone listing returns whole-project progress counts.
 
 `s2d api <get|post|patch|put|delete> <relative-path> [--data JSON]` uses the configured endpoint and device token. Paths omit `/api/v1` and the leading slash, such as `projects/PROJECT_ID/milestones`; Git Bash on Windows rewrites an argument that starts with `/` into a file path. Arbitrary hosts, redirects, and dot segments are rejected. Project routes must identify the project explicitly, regardless of saved scope. Success returns the API JSON or `null` for HTTP 204. Inspect the [API contract](https://github.com/Winter-Harris-Engineering/S2D/blob/main/docs/api.md) and current server behavior before low-level mutations:
 
 ```bash
 s2d api post projects/PROJECT_ID/labels --data '{"name":"cli","color":"#0891b2"}'
-s2d api patch projects/PROJECT_ID/work-items/ITEM_ID --data '{"title":"Revised title"}'
+s2d api patch projects/PROJECT_ID/work-items/ITEM_ID --data '{"title":"Revised title","ifVersion":VERSION}'
+s2d api post projects/PROJECT_ID/work-items --data-file issue.json
 s2d api put projects/PROJECT_ID/members/USER_ID --data '{"role":"viewer"}'
 s2d api delete projects/PROJECT_ID/labels/LABEL_ID
 ```
+
+On server 0.2.0 or later, a work-item `PATCH` changes only the fields it sends, and `ifVersion` makes it conditional: a stale version writes nothing and returns 409 with the current item.
 
 Never copy the private configuration or bearer token into the repository.

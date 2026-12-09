@@ -65,7 +65,7 @@ func TestMigration9PreservesPublicSSOCredentialsAndIdentities(t *testing.T) {
 		if got := snapshotSQLiteTables(t, upgraded.db, tables); !reflect.DeepEqual(got, before) {
 			t.Fatal("migration changed users, sessions, identities or pending flows")
 		}
-		assertSSOCount(t, upgraded, "SELECT MAX(version) FROM schema_migrations", 12)
+		assertSSOCount(t, upgraded, "SELECT MAX(version) FROM schema_migrations", 13)
 		if _, err := upgraded.db.Exec(`UPDATE sso_configuration SET cloud='https://untrusted.example'`); err == nil {
 			t.Fatal("database accepted an unknown authority")
 		}

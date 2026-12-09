@@ -117,7 +117,7 @@ type storeBackend interface {
 	ListWorkItemsDetailed(context.Context, string) ([]core.WorkItem, error)
 	WorkItemByNumber(context.Context, string, int64) (core.WorkItem, error)
 	CreateWorkItemDetailed(context.Context, string, string, core.WorkItemChanges) (core.WorkItem, error)
-	UpdateWorkItemDetailed(context.Context, string, string, string, core.WorkItemChanges) (core.WorkItem, error)
+	UpdateWorkItemDetailed(context.Context, string, string, string, core.WorkItemPatch) (core.WorkItem, error)
 	ListProjectLabels(context.Context, string) ([]core.ProjectLabel, error)
 	CreateProjectLabel(context.Context, string, string, string) (core.ProjectLabel, error)
 	DeleteProjectLabel(context.Context, string, string) error
@@ -895,6 +895,9 @@ func (s *Server) listWorkItems(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !knownWorkItemParameters(w, r) {
+		return
+	}
 	items, err := s.store.ListWorkItemsDetailed(r.Context(), project.ID)
 	if err != nil {
 		s.internalError(w, r, err)
@@ -933,23 +936,6 @@ func (s *Server) createWorkItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"item": item})
-}
-
-func (s *Server) updateWorkItem(w http.ResponseWriter, r *http.Request) {
-	project, ok := s.authorizedProjectEditor(w, r)
-	if !ok {
-		return
-	}
-	var input workItemInput
-	if !decodeJSON(w, r, &input) || !validateWorkItem(w, input) {
-		return
-	}
-	changes := workItemChanges(input)
-	item, err := s.store.UpdateWorkItemDetailed(r.Context(), project.ID, chi.URLParam(r, "workItemID"), currentUser(r).ID, changes)
-	if handleStoreError(w, err) {
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"item": item})
 }
 
 func (s *Server) listWorkItemActivity(w http.ResponseWriter, r *http.Request) {
@@ -1334,6 +1320,8 @@ func handleStoreError(w http.ResponseWriter, err error) bool {
 		writeProblem(w, http.StatusNotFound, "resource not found")
 	case errors.Is(err, core.ErrConflict):
 		writeProblem(w, http.StatusConflict, "resource already exists or references an invalid resource")
+	case errors.Is(err, core.ErrInvalidAssignee):
+		writeProblem(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, core.ErrResourceNotEmpty):
 		writeProblem(w, http.StatusConflict, err.Error())
 	case errors.Is(err, core.ErrDeleteSelf), errors.Is(err, core.ErrLastActiveAdmin), errors.Is(err, core.ErrUserOwnsProjects):
