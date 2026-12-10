@@ -27,7 +27,7 @@ func (s *Server) getWorkItemByNumber(w http.ResponseWriter, r *http.Request) {
 	if handleStoreError(w, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"item": item})
+	writeJSON(w, http.StatusOK, map[string]any{"item": s.linkIssue(project.ID, item)})
 }
 
 func (s *Server) deleteWorkItemByNumber(w http.ResponseWriter, r *http.Request) {

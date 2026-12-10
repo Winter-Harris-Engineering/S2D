@@ -55,13 +55,13 @@ func (s *Server) updateWorkItem(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusConflict)
 		detail := fmt.Sprintf("issue #%d is at version %d, not %d; someone changed it after you read it, so read it again before updating", item.Number, item.Version, input.IfVersion.Value)
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": http.StatusConflict, "detail": detail, "item": item})
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": http.StatusConflict, "detail": detail, "item": s.linkIssue(project.ID, item)})
 		return
 	}
 	if handleStoreError(w, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"item": item})
+	writeJSON(w, http.StatusOK, map[string]any{"item": s.linkIssue(project.ID, item)})
 }
 
 // validateWorkItemPatch applies the create and full-update rules to the fields

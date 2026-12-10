@@ -86,6 +86,8 @@ export interface WorkItem {
   updatedAt: string;
   // Rises by one with every change; updates name the version they started from.
   version: number;
+  // The issue's web link, from server 0.3.0.
+  url?: string;
 }
 
 export interface WorkItemActivity {

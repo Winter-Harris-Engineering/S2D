@@ -78,7 +78,7 @@ func (runner *Runner) showIssue(ctx context.Context, config Config, args []strin
 	if issue.DueAt != "" {
 		fmt.Fprintf(out, "Due: %s\n", dueText(issue.DueAt))
 	}
-	fmt.Fprintf(out, "Creator: %s\nCreated: %s\nUpdated: %s\n", creator, issue.CreatedAt.Local().Format(showTime), issue.UpdatedAt.Local().Format(showTime))
+	fmt.Fprintf(out, "Creator: %s\nCreated: %s\nUpdated: %s\nLink: %s\n", creator, issue.CreatedAt.Local().Format(showTime), issue.UpdatedAt.Local().Format(showTime), issueLink(config, project.ID, issue))
 	for _, section := range []struct{ heading, text string }{{"Description", issue.Description}, {"Acceptance notes", issue.AcceptanceNotes}} {
 		if strings.TrimSpace(section.text) != "" {
 			fmt.Fprintf(out, "\n%s:\n", section.heading)

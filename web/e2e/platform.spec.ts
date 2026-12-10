@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { execFileSync, spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -103,6 +103,17 @@ async function createUser(page: Page, displayName: string, email: string) {
   await dialog.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText(email, { exact: true })).toBeVisible();
+}
+
+// clickCardOn clicks a project card where text is drawn. Clicking the card
+// rather than the text keeps Playwright's check that the card, through its Open
+// board link's ::after, receives the click, so the click waits for a closing
+// dialog to go instead of landing in it.
+async function clickCardOn(card: Locator, text: Locator, options: Parameters<Locator['click']>[0] = {}) {
+  const cardBox = await card.boundingBox();
+  const textBox = await text.boundingBox();
+  if (!cardBox || !textBox) throw new Error('The project card or its text is not visible');
+  await card.click({ ...options, position: { x: textBox.x - cardBox.x + textBox.width / 2, y: textBox.y - cardBox.y + textBox.height / 2 } });
 }
 
 async function login(page: Page, email: string) {
@@ -299,17 +310,21 @@ test('organization workspaces and native CLI workflows', async ({ page, browser 
   expect(cliProjects).toContain('cli-project');
   expect(cliProjects).toContain('CLI Project');
   expect(JSON.parse(runCLI('projects', 'list', '--json'))).toContainEqual(expect.objectContaining({ id: cliProjectID, slug: 'cli-project' }));
-  expect(runCLI('issues', 'create', '--project', 'cli-project', '--title', 'Bootstrap project tracking from CLI', '--description', 'Created and completed entirely through the s2d CLI.', '--acceptance-notes', 'CLI and browser verification pass', '--due', '2026-10-01', '--milestone', 'Release One', '--labels', 'Feature', '--priority', 'high')).toContain('Created #1');
+  // Links start with the server's public URL, which scripts/e2e.sh sets to the base URL.
+  const issueLink = `${baseURL}/projects/${cliProjectID}/issues/1`;
+  expect(runCLI('issues', 'create', '--project', 'cli-project', '--title', 'Bootstrap project tracking from CLI', '--description', 'Created and completed entirely through the s2d CLI.', '--acceptance-notes', 'CLI and browser verification pass', '--due', '2026-10-01', '--milestone', 'Release One', '--labels', 'Feature', '--priority', 'high')).toBe(`Created #1 Bootstrap project tracking from CLI\n${issueLink}\n`);
   expect(runCLI('issues', 'list', '--project', 'cli-project')).toContain('#1\tbacklog\thigh\tunassigned\tBootstrap project tracking from CLI');
   expect(JSON.parse(runCLI('issues', 'list', '--project', 'cli-project', '--status', 'backlog', '--json'))).toContainEqual(expect.objectContaining({ number: 1, title: 'Bootstrap project tracking from CLI' }));
-  expect(runCLI('issues', 'update', '--project', 'cli-project', '--number', '1', '--status', 'done', '--assignee', adminEmail)).toContain('Updated #1');
-  expect(runCLI('issues', 'comment', '--project', 'cli-project', '--number', '1', '--body', 'Verified through the real CLI')).toContain('Commented on #1');  expect(runCLI('issues', 'list', '--project', 'cli-project', '--query', 'Bootstrap', '--status', 'done')).toContain('#1	done');
+  expect(runCLI('issues', 'update', '--project', 'cli-project', '--number', '1', '--status', 'done', '--assignee', adminEmail)).toBe(`Updated #1 Bootstrap project tracking from CLI (done, high)\n${issueLink}\n`);
+  expect(runCLI('issues', 'comment', '--project', 'cli-project', '--number', '1', '--body', 'Verified through the real CLI')).toMatch(new RegExp(`^Commented on #1 Bootstrap project tracking from CLI\\n${issueLink.replace(/[.]/g, '\\.')}#comment-[0-9a-f-]{36}\\n$`));  expect(runCLI('issues', 'list', '--project', 'cli-project', '--query', 'Bootstrap', '--status', 'done')).toContain('#1	done');
   const cliCommentFile = join(dirname(cliConfig!), 'multiline-comment.md');
   writeFileSync(cliCommentFile, 'First line\nSecond line\n', { encoding: 'utf8', mode: 0o600 });
   const conflictingComment = runCLIFailure('issues', 'comment', '--project', 'cli-project', '--number', '1', '--body', 'inline', '--body-file', cliCommentFile);
   expect(conflictingComment.status).not.toBe(0);
   expect(conflictingComment.output).toContain('exactly one');
   expect(runCLI('issues', 'comment', '--project', 'cli-project', '--number', '1', '--body-file', cliCommentFile)).toContain('Commented on #1');
+  const linkedComment = (JSON.parse(runCLI('issues', 'comment', '--project', 'cli-project', '--number', '1', '--body', 'Open the issue at this comment', '--json')) as { comment: { id: string; url: string } }).comment;
+  expect(linkedComment.url).toBe(`${issueLink}#comment-${linkedComment.id}`);
   expect(runCLI('issues', 'list', '--project', 'cli-project')).toContain(`#1\tdone\thigh\t${adminName} <${adminEmail.toLowerCase()}>\tBootstrap project tracking from CLI`);
   const cliIssue = runCLI('issues', 'show', '--project', 'cli-project', '--number', '1');
   expect(cliIssue).toContain('#1 Bootstrap project tracking from CLI');
@@ -321,6 +336,8 @@ test('organization workspaces and native CLI workflows', async ({ page, browser 
   expect(cliIssue).toContain('\nDescription:\n  Created and completed entirely through the s2d CLI.\n');
   expect(cliIssue).toMatch(/\nCreated: \d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d\nUpdated: /);
   expect(cliIssue).toContain('\nActivity:\n');
+  expect(cliIssue).toContain(`\nLink: ${issueLink}\n`);
+  expect(JSON.parse(runCLI('issues', 'list', '--project', 'cli-project', '--json', '--fields', 'number,url'))).toContainEqual({ number: 1, url: issueLink });
   expect(cliIssue).toContain('\tCommented:\n  First line\n  Second line\n');
   expect(cliIssue.indexOf('Created the issue')).toBeLessThan(cliIssue.indexOf('Changed status from backlog to done'));
   expect(cliIssue.indexOf('Changed status from backlog to done')).toBeLessThan(cliIssue.indexOf('Verified through the real CLI'));
@@ -385,6 +402,48 @@ test('organization workspaces and native CLI workflows', async ({ page, browser 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(accessTrigger).toBeFocused();
+
+  // A click anywhere on a project card opens its board; the card's buttons
+  // keep opening their dialogs. The card has one link, named for the project.
+  const organizationProjectsURL = page.url();
+  let cliCard = page.locator('.project-card').filter({ has: page.getByRole('heading', { name: 'CLI Project', exact: true }) });
+  await expect(cliCard.getByRole('link')).toHaveCount(1);
+  await expect(cliCard.getByRole('link', { name: 'Open board for CLI Project' })).toBeVisible();
+  await cliCard.getByRole('button', { name: 'Edit CLI Project' }).click();
+  dialog = page.getByRole('dialog', { name: 'Edit project' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  expect(page.url()).toBe(organizationProjectsURL);
+  // Keyboard order is unchanged, and the whole card shows focus while Open board has it.
+  await cliCard.getByRole('button', { name: 'Edit CLI Project' }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(cliCard.getByRole('link', { name: 'Open board for CLI Project' })).toBeFocused();
+  await expect(cliCard).toHaveCSS('outline-style', 'solid');
+  const boardInNewTab = page.context().waitForEvent('page', { timeout: 10_000 });
+  // The card's text lies under the link's ::after, so a click on it lands on the link.
+  await clickCardOn(cliCard, cliCard.getByRole('heading', { name: 'CLI Project', exact: true }), { modifiers: ['ControlOrMeta'] });
+  const newTab = await boardInNewTab;
+  await expect(newTab).toHaveURL(`${baseURL}/projects/${cliProjectID}`);
+  await newTab.close();
+  const boardFromMiddleClick = page.context().waitForEvent('page', { timeout: 10_000 });
+  await cliCard.click({ button: 'middle', position: { x: 16, y: 16 } });
+  await (await boardFromMiddleClick).close();
+  expect(page.url()).toBe(organizationProjectsURL);
+  await cliCard.click({ position: { x: 16, y: 16 } });
+  await expect(page).toHaveURL(`${baseURL}/projects/${cliProjectID}`);
+  await expect(page.getByRole('heading', { name: 'CLI Project', exact: true })).toBeVisible();
+
+  await page.goto('/projects');
+  cliCard = page.locator('.project-card').filter({ has: page.getByRole('heading', { name: 'CLI Project', exact: true }) });
+  await cliCard.getByRole('button', { name: 'Manage CLI Project' }).click();
+  dialog = page.getByRole('dialog', { name: 'Access · CLI Project' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(`${baseURL}/projects`);
+  await clickCardOn(cliCard, cliCard.getByText('Engineering Workspace', { exact: true }));
+  await expect(page).toHaveURL(`${baseURL}/projects/${cliProjectID}`);
 
   const organizations = await page.evaluate(async () => (await fetch('/api/v1/organizations')).json() as Promise<{ organizations: Array<{ id: string; slug: string }> }>);
   const engineeringID = organizations.organizations.find((organization) => organization.slug === 'engineering-workspace')?.id;
@@ -566,7 +625,11 @@ test('organization workspaces and native CLI workflows', async ({ page, browser 
   await expect(memberDialog.getByLabel('Slug')).toHaveCount(0);
   await memberDialog.getByRole('button', { name: 'Create project' }).click();
   await expect(directPage.getByRole('heading', { name: 'Direct Member Project' })).toBeVisible();
-  await directPage.goto(`/projects/${cliProjectID}`);
+  // A viewer sees no card buttons and opens the board by clicking the project's name.
+  const viewerCard = directPage.locator('.project-card').filter({ has: directPage.getByRole('heading', { name: 'CLI Project', exact: true }) });
+  await expect(viewerCard.getByRole('button')).toHaveCount(0);
+  await clickCardOn(viewerCard, viewerCard.getByRole('heading', { name: 'CLI Project', exact: true }));
+  await expect(directPage).toHaveURL(`${baseURL}/projects/${cliProjectID}`);
   await expect(directPage.getByText('You have viewer access.')).toBeVisible();
   await expect(directPage.getByText('Implement project planner', { exact: true })).toBeVisible();
   await expect(directPage.getByRole('button', { name: 'New issue' })).toHaveCount(0);
@@ -704,6 +767,32 @@ test('organization workspaces and native CLI workflows', async ({ page, browser 
   await expect(page.getByText('Bootstrap project tracking from CLI', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Previous' }).click();
   await expect(page.getByText('Showing 51–100 of ' + totalIssues + ' issues')).toBeVisible();
+  // A comment's link opens the issue, scrolls to the comment, and focuses it.
+  await page.goto(linkedComment.url);
+  let linkedDialog = page.getByRole('dialog', { name: 'Issue #1' });
+  let linkedArticle = linkedDialog.getByRole('article', { name: `Comment by ${adminName}` }).filter({ hasText: 'Open the issue at this comment' });
+  await expect(linkedArticle).toBeFocused();
+  await expect(linkedArticle).toBeInViewport();
+  // Copy link works from the keyboard, and screen readers hear its confirmation.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL });
+  await linkedDialog.getByRole('button', { name: 'Copy link' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert').filter({ hasText: 'Copied the link to issue #1' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(issueLink);
+  // Signed out, the same link leads through sign-in back to the comment.
+  const signedOutContext = await browser.newContext();
+  const signedOutPage = await signedOutContext.newPage();
+  await signedOutPage.goto(linkedComment.url);
+  await expect(signedOutPage.getByRole('heading', { name: 'Sign in to your workspace' })).toBeVisible();
+  await signedOutPage.getByLabel('Email').fill(adminEmail);
+  await signedOutPage.getByLabel('Password').fill(adminPassword);
+  await signedOutPage.getByRole('button', { name: 'Sign in' }).click();
+  await expect(signedOutPage).toHaveURL(linkedComment.url);
+  linkedDialog = signedOutPage.getByRole('dialog', { name: 'Issue #1' });
+  linkedArticle = linkedDialog.getByRole('article', { name: `Comment by ${adminName}` }).filter({ hasText: 'Open the issue at this comment' });
+  await expect(linkedArticle).toBeFocused();
+  await signedOutContext.close();
+
   await page.goto('/projects/' + cliProjectID + '/issues/1');
   await expect(page.getByRole('dialog', { name: 'Issue #1' })).toBeVisible();
   await page.goto('/projects/' + cliProjectID);

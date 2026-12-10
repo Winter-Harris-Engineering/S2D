@@ -22,7 +22,8 @@ export default function App() {
   const auth = useAuth();
   const location = useLocation();
   if (auth.setupRequired) return <SetupPage />;
-  if (!auth.user) return <LoginPage returnTo={location.pathname + location.search} />;
+  // Keep the hash, so a comment's link returns to the comment after sign-in.
+  if (!auth.user) return <LoginPage returnTo={location.pathname + location.search + location.hash} />;
 
   return (
     <ApplicationShell>

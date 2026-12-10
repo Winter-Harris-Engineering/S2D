@@ -30,6 +30,7 @@ type readingServer struct {
 	listItem   string // when set, the JSON of every listed item
 	fail       string // a path that answers 500
 	requests   []string
+	url        string // the test server's address
 }
 
 func newReadingServer(t *testing.T) (*readingServer, *Runner) {
@@ -37,6 +38,7 @@ func newReadingServer(t *testing.T) (*readingServer, *Runner) {
 	fake := &readingServer{issues: 3}
 	server := httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(server.Close)
+	fake.url = server.URL
 	runner := New()
 	runner.Out, runner.Err = &bytes.Buffer{}, &bytes.Buffer{}
 	runner.ConfigPath = filepath.Join(t.TempDir(), "config.json")
@@ -108,7 +110,7 @@ func TestIssueShowLayout(t *testing.T) {
 		"description": "First paragraph\r\n\r\n- one\n  - nested\n", "acceptanceNotes": "Checks pass",
 		"assigneeId": "a", "assignee": actor("Alice", "alice@example.com"), "milestoneId": "m", "milestone": map[string]any{"id": "m", "title": "v1"},
 		"labels": []map[string]string{{"id": "l1", "name": "bug"}, {"id": "l2", "name": "cli"}}, "dueAt": "2026-12-31T12:00:00Z",
-		"createdAt": "2026-12-08T21:22:54Z", "updatedAt": "2026-12-10T15:04:05Z", "version": 3}
+		"createdAt": "2026-12-08T21:22:54Z", "updatedAt": "2026-12-10T15:04:05Z", "version": 3, "url": "https://s2d.example.com/projects/p/issues/1"}
 	// The server lists activity newest first; within one second its order is arbitrary.
 	fake.activity = []map[string]any{
 		{"action": "status", "detail": "Changed status from backlog to in_progress", "createdAt": "2026-12-10T15:04:05Z", "actor": actor("Bob", "bob@example.com")},
@@ -125,6 +127,7 @@ func TestIssueShowLayout(t *testing.T) {
 	want := "#1 Show issues clearly\n" +
 		"Status: in_progress\nPriority: low\nAssignee: Alice <alice@example.com>\nMilestone: v1\nLabels: bug, cli\nDue: 2026-12-31\n" +
 		"Creator: Bob <bob@example.com>\nCreated: 2026-12-08 16:22 -05:00\nUpdated: 2026-12-10 10:04 -05:00\n" +
+		"Link: https://s2d.example.com/projects/p/issues/1\n" +
 		"\nDescription:\n  First paragraph\n\n  - one\n    - nested\n" +
 		"\nAcceptance notes:\n  Checks pass\n" +
 		"\nActivity:\n" +
@@ -156,7 +159,8 @@ func TestIssueShowNamesFromOlderServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "#1 Older\nStatus: ready\nPriority: medium\nAssignee: Alice <alice@example.com>\nMilestone: v1\nDue: 2026-12-31 09:30 +00:00\n" +
-		"Creator: Unknown\nCreated: 2026-12-08 21:22 +00:00\nUpdated: 2026-12-08 21:22 +00:00\n\nActivity:\n"
+		"Creator: Unknown\nCreated: 2026-12-08 21:22 +00:00\nUpdated: 2026-12-08 21:22 +00:00\n" +
+		"Link: " + fake.url + "/projects/p/issues/1\n\nActivity:\n"
 	if got := runner.Out.(*bytes.Buffer).String(); got != want {
 		t.Fatalf("issues show =\n%s\nwant\n%s", got, want)
 	}

@@ -412,13 +412,20 @@ func scanMilestone(row scanner) (core.ProjectMilestone, error) {
 	return milestone, err
 }
 
-func (s *Store) ListWorkItemComments(ctx context.Context, projectID, itemID string) ([]core.WorkItemComment, error) {
-	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM work_items WHERE project_id = ? AND id = ?)`, projectID, itemID).Scan(&exists); err != nil {
-		return nil, err
+// workItemNumber finds the project-local number of an issue in a project.
+func (s *Store) workItemNumber(ctx context.Context, projectID, itemID string) (int64, error) {
+	var number int64
+	err := s.db.QueryRowContext(ctx, `SELECT number FROM work_items WHERE project_id = ? AND id = ?`, projectID, itemID).Scan(&number)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, core.ErrNotFound
 	}
-	if exists == 0 {
-		return nil, core.ErrNotFound
+	return number, err
+}
+
+func (s *Store) ListWorkItemComments(ctx context.Context, projectID, itemID string) ([]core.WorkItemComment, error) {
+	number, err := s.workItemNumber(ctx, projectID, itemID)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT comments.id, comments.work_item_id, comments.body, comments.created_at, `+historicalUserColumns+`
 		FROM work_item_comments comments LEFT JOIN users u ON u.id = comments.author_id
@@ -439,20 +446,18 @@ func (s *Store) ListWorkItemComments(ctx context.Context, projectID, itemID stri
 		comment.Author.Disabled = disabled != 0
 		comment.Author.CreatedAt = time.Unix(userCreated, 0).UTC()
 		comment.CreatedAt = time.Unix(commentCreated, 0).UTC()
+		comment.IssueNumber = number
 		comments = append(comments, comment)
 	}
 	return comments, rows.Err()
 }
 
 func (s *Store) CreateWorkItemComment(ctx context.Context, projectID, itemID, authorID, body string) (core.WorkItemComment, error) {
-	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM work_items WHERE project_id = ? AND id = ?)`, projectID, itemID).Scan(&exists); err != nil {
+	number, err := s.workItemNumber(ctx, projectID, itemID)
+	if err != nil {
 		return core.WorkItemComment{}, err
 	}
-	if exists == 0 {
-		return core.WorkItemComment{}, core.ErrNotFound
-	}
-	comment := core.WorkItemComment{ID: uuid.NewString(), WorkItemID: itemID, Body: strings.TrimSpace(body), CreatedAt: s.now().UTC()}
+	comment := core.WorkItemComment{ID: uuid.NewString(), WorkItemID: itemID, Body: strings.TrimSpace(body), CreatedAt: s.now().UTC(), IssueNumber: number}
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO work_item_comments (id, work_item_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)`,
 		comment.ID, itemID, authorID, comment.Body, comment.CreatedAt.Unix()); err != nil {
 		return core.WorkItemComment{}, classify(err)

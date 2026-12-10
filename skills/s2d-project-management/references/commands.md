@@ -1,6 +1,6 @@
 # S2D CLI project-management reference
 
-This reference targets the S2D CLI v0.3.0 or later. Check `s2d version --json` and the installed CLI's `--help` before relying on a flag. `s2d update --check --json` reports whether a newer CLI release exists. In an S2D source checkout, `make cli` builds Linux/Windows AMD64/ARM64 clients; the Linux AMD64 executable is `bin/cli/s2d-linux-amd64`.
+This reference targets the S2D CLI v0.4.0 or later. Check `s2d version --json` and the installed CLI's `--help` before relying on a flag. `s2d update --check --json` reports whether a newer CLI release exists. In an S2D source checkout, `make cli` builds Linux/Windows AMD64/ARM64 clients; the Linux AMD64 executable is `bin/cli/s2d-linux-amd64`.
 
 Replace `PROJECT_ID`, `ISSUE_NUMBER`, and other uppercase placeholders with verified values before running commands. Write examples require the corresponding task authorization; example evidence must be replaced with actual results.
 
@@ -110,6 +110,7 @@ s2d issues show --project PROJECT_ID --number ISSUE_NUMBER --json
 - Pass long, multiline, or technical text through a file instead of an inline flag, so the shell cannot change backticks, `$`, or quotes: `--description-file`, `--acceptance-notes-file`, `--body-file`, and `api --data-file`, with `-` for standard input (one flag per command). Files must be UTF-8; a byte-order mark is removed and CRLF becomes LF. Missing, empty, oversize, UTF-16, non-UTF-8, and NUL-containing files fail before any request. Clear a field with an empty inline value, such as `--description ""`, never an empty file.
 - Issue and milestone due dates accept `YYYY-MM-DD` or RFC3339; date-only values use noon UTC. Use an agreed date, not a copied example deadline. Clear with `--due none`, `--assignee none`, `--milestone none`, or `--labels none`. Empty strings clear description/acceptance notes.
 - Comments accept exactly one of `--body` or `--body-file`. The body must be nonblank and at most 5000 bytes. Use a file for multiline evidence so shell quoting does not alter it.
+- Links: on S2D server 0.3.0 or later, issue JSON includes `url`, the issue's web page, and comment JSON includes `url`, which opens the issue at that comment. Report these links rather than building URLs. Human output of `issues create`, `update`, `comment`, and `show` prints the link, built from the configured server for older servers.
 - The server limits issue titles to 200 bytes, issue descriptions and acceptance notes to 10000 bytes, and milestone descriptions to 2000 bytes.
 - `milestones update` matches `--milestone` by title (case-insensitive) or ID and accepts a new title, description, due date, and `--closed` or `--closed=false`. Read milestone lists for whole-project `openCount`/`doneCount`; mutation results do not recalculate progress.
 - `labels create` needs a six-digit hex color; quote `#RRGGBB` so the shell does not treat it as a comment.
@@ -138,10 +139,10 @@ Every operational action accepts `--json`; native `api` always emits JSON. Succe
 | `version` | `{"version":"…"}` |
 | `whoami` | The complete user object |
 | Friendly lists | Complete arrays, including `[]`; all pages are followed. `issues list --fields` keeps only the named fields, and `--limit` stops early |
-| `issues show` | `{"item":{…},"activity":[…],"comments":[…]}` |
+| `issues show` | `{"item":{…},"activity":[…],"comments":[…]}`; `url` on the item and each comment from server 0.3.0 |
 | Project create | `{"project":{…}}` |
-| Issue create/update | `{"item":{…}}` |
-| Issue comment | `{"comment":{…}}` with ID, author, timestamp |
+| Issue create/update | `{"item":{…}}`, with `url` from server 0.3.0 |
+| Issue comment | `{"comment":{…}}` with ID, author, timestamp, and `url` from server 0.3.0 |
 | Label create | `{"label":{…}}` |
 | Milestone create/update | `{"milestone":{…}}` |
 | Issue/label/milestone delete | `{"deleted":true,"resource":"issue\|label\|milestone","projectId":"…","id":"…"}`; issues also include `number` |

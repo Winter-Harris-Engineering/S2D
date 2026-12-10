@@ -2,12 +2,12 @@
 name: s2d-project-management
 description: Use when planning, tracking, triaging, or reporting software work in an S2D project through its CLI or native JSON API. Covers project and issue selection, milestones, labels, status updates, evidence, and safe automation; not deployment or administrator setup.
 license: MIT
-compatibility: Requires the s2d CLI v0.3.0 or later, signed in to an S2D server with an ordinary account.
+compatibility: Requires the s2d CLI v0.4.0 or later, signed in to an S2D server with an ordinary account.
 ---
 
 # S2D project management
 
-Use S2D as the durable development board when the user asks to manage work there. A read-only status question does not authorize ticket changes. This workflow targets the S2D CLI v0.3.0 or later; `s2d update` installs the newest CLI release.
+Use S2D as the durable development board when the user asks to manage work there. A read-only status question does not authorize ticket changes. This workflow targets the S2D CLI v0.4.0 or later; `s2d update` installs the newest CLI release.
 
 ## Establish identity and scope
 
@@ -24,7 +24,7 @@ Use S2D as the durable development board when the user asks to manage work there
 - Reuse milestones for delivery outcomes and a small stable label vocabulary. Due dates are commitments; assign only when the responsible user is known and eligible. Set priority by impact and urgency, not age.
 - Use `backlog`, `ready`, `in_progress`, and `done` to reflect reality. Explain blocked work in a comment. After implementation, test the affected journey, add concise evidence using `issues comment --body-file <path> --json`, then mark done and read back the exact comment and status. Report only checks actually performed, distinguishing operator reports from independent verification.
 - Use JSON on writes as well as reads. Create/update/comment results retain their API envelope and resource IDs; use those returned identities for subsequent work. If delivery is uncertain after a connection failure, inspect the target before retrying a create or comment to avoid duplicates.
-- Report the project, issue number/link, status, verification, and remaining limitations. Respect viewer/editor/owner permissions and the user's authorized scope.
+- Report the project, issue number and link, status, verification, and remaining limitations. Take links from the JSON results: an issue's `url`, and a comment's `url`, which opens the issue at that comment. Servers before 0.3.0 send no `url`; human `issues show` output then prints a link built from the configured server. Respect viewer/editor/owner permissions and the user's authorized scope.
 
 ## Choose the interface
 

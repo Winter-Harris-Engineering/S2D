@@ -205,7 +205,16 @@ func safeSSOReturnTo(raw string) string {
 	if err != nil || len(raw) > 2048 || u.IsAbs() || u.Host != "" || u.User != nil || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") || strings.Contains(u.Path, "\\") || strings.IndexFunc(u.Path, unicode.IsControl) >= 0 || strings.HasPrefix(u.Path, "/api/") || u.Path == "/login" {
 		return "/"
 	}
+	// Keep a plain page anchor, such as #comment-<ID> in a comment's link, so
+	// signing in returns to the same place on the page.
+	if u.Fragment != "" && strings.IndexFunc(u.Fragment, notAnchorRune) < 0 {
+		return u.RequestURI() + "#" + u.Fragment
+	}
 	return u.RequestURI()
+}
+
+func notAnchorRune(r rune) bool {
+	return !(r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z')
 }
 
 func (s *Server) startSSO(w http.ResponseWriter, r *http.Request) {

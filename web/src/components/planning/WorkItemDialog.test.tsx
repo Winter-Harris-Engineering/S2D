@@ -1,4 +1,5 @@
 import { MantineProvider } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from '../../api';
@@ -25,8 +26,8 @@ const item: WorkItem = { id: 'item-1', projectId: 'project-1', number: 1, title:
 const activity: WorkItemActivity[] = [{ id: 'activity-1', workItemId: item.id, actor: user, action: 'updated', detail: 'Updated priority', createdAt: timestamp }];
 const comment: WorkItemComment = { id: 'comment-1', workItemId: item.id, author: user, body: 'Looks good', createdAt: timestamp };
 
-function renderDialog(onSaved = vi.fn(async () => {}), shown: WorkItem | null = item) {
-  return render(<MantineProvider><WorkItemDialog opened projectID="project-1" members={members} labels={[label]} milestones={[milestone]} currentUserID={user.id} isAdmin={false} item={shown ?? undefined} canEdit onClose={vi.fn()} onSaved={onSaved} /></MantineProvider>);
+function renderDialog(onSaved = vi.fn(async () => {}), shown: WorkItem | null = item, focusCommentID?: string) {
+  return render(<MantineProvider><WorkItemDialog opened projectID="project-1" members={members} labels={[label]} milestones={[milestone]} currentUserID={user.id} isAdmin={false} item={shown ?? undefined} canEdit focusCommentID={focusCommentID} onClose={vi.fn()} onSaved={onSaved} /></MantineProvider>);
 }
 
 // patches lists the bodies of the PATCH requests sent so far.
@@ -169,6 +170,7 @@ describe('WorkItemDialog', () => {
     const onSaved = vi.fn(async () => {});
     renderDialog(onSaved, null);
     const dialog = await screen.findByRole('dialog', { name: 'New issue' });
+    expect(within(dialog).queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(/^Title/), { target: { value: 'Plan release' } });
     fireEvent.change(within(dialog).getByLabelText('Due date'), { target: { value: '2026-11-01' } });
     fireEvent.change(within(dialog).getByLabelText('Assignee'), { target: { value: user.id } });
@@ -176,5 +178,53 @@ describe('WorkItemDialog', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     const [, options] = apiMock.mock.calls.find(([, request]) => request?.method === 'POST')!;
     expect(JSON.parse(String(options!.body))).toEqual({ title: 'Plan release', description: '', acceptanceNotes: '', status: 'backlog', priority: 'medium', assigneeId: user.id, milestoneId: '', labelIds: [], dueAt: '2026-11-01T12:00:00.000Z' });
+  });
+
+  it('copies the issue link, and builds it for servers that send none', async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Clipboard blocked'));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const link = 'https://s2d.example.com/projects/project-1/issues/1';
+    const view = renderDialog(undefined, { ...item, url: link });
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Issue #1' })).getByRole('button', { name: 'Copy link' }));
+    await waitFor(() => expect(notifications.show).toHaveBeenCalledWith({ color: 'teal', message: 'Copied the link to issue #1' }));
+    expect(writeText).toHaveBeenCalledWith(link);
+    view.unmount();
+
+    renderDialog();
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Issue #1' })).getByRole('button', { name: 'Copy link' }));
+    const built = `${window.location.origin}/projects/project-1/issues/1`;
+    await waitFor(() => expect(notifications.show).toHaveBeenCalledWith({ color: 'red', message: `Unable to copy the link. Copy it from the address bar: ${built}` }));
+    expect(writeText).toHaveBeenLastCalledWith(built);
+  });
+
+  it('opens at a linked comment and focuses it once', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    renderDialog(undefined, item, 'comment-1');
+    const linked = await screen.findByRole('article', { name: 'Comment by Alex' });
+    expect(linked).toHaveAttribute('id', 'comment-comment-1');
+    expect(linked).toHaveAttribute('data-linked', 'true');
+    await waitFor(() => expect(linked).toHaveFocus());
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+
+    // A new comment reloads the discussion without taking focus back.
+    const dialog = screen.getByRole('dialog', { name: 'Issue #1' });
+    const box = within(dialog).getByLabelText('Add comment');
+    box.focus();
+    fireEvent.change(box, { target: { value: 'Thanks' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Comment' }));
+    await waitFor(() => expect(notifications.show).toHaveBeenCalledWith({ color: 'teal', message: 'Comment added' }));
+    expect(box).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays on the first field when the linked comment is gone', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    renderDialog(undefined, item, 'deleted-comment');
+    const dialog = await screen.findByRole('dialog', { name: 'Issue #1' });
+    await within(dialog).findByText('Looks good');
+    await waitFor(() => expect(within(dialog).getByLabelText(/^Title/)).toHaveFocus());
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });

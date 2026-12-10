@@ -169,6 +169,9 @@ func (s *Server) listWorkItemComments(w http.ResponseWriter, r *http.Request) {
 	if handleStoreError(w, err) {
 		return
 	}
+	for index := range comments {
+		comments[index] = s.linkComment(project.ID, comments[index])
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"comments": nonNil(comments)})
 }
 
@@ -191,7 +194,7 @@ func (s *Server) createWorkItemComment(w http.ResponseWriter, r *http.Request) {
 	if handleStoreError(w, err) {
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"comment": comment})
+	writeJSON(w, http.StatusCreated, map[string]any{"comment": s.linkComment(project.ID, comment)})
 }
 
 func (s *Server) deleteWorkItemComment(w http.ResponseWriter, r *http.Request) {

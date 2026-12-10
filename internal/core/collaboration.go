@@ -108,6 +108,11 @@ type WorkItemComment struct {
 	Author     User      `json:"author"`
 	Body       string    `json:"body"`
 	CreatedAt  time.Time `json:"createdAt"`
+	// IssueNumber is the commented issue's project-local number, from which
+	// the server builds URL.
+	IssueNumber int64 `json:"-"`
+	// URL opens the issue in the web app and scrolls to this comment.
+	URL string `json:"url,omitempty"`
 }
 
 type AuditEvent struct {

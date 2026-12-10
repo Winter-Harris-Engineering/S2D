@@ -13,9 +13,10 @@ import (
 )
 
 // issueFields are the fields of an issue object, in the API's order. A field a
-// server doesn't return, such as version before server 0.2.0, is left out.
+// server doesn't return, such as version before server 0.2.0 or url before
+// 0.3.0, is left out.
 var issueFields = []string{"id", "projectId", "number", "title", "description", "acceptanceNotes", "status", "priority",
-	"assigneeId", "assignee", "milestoneId", "milestone", "dueAt", "labels", "creatorId", "createdAt", "updatedAt", "version"}
+	"assigneeId", "assignee", "milestoneId", "milestone", "dueAt", "labels", "creatorId", "createdAt", "updatedAt", "version", "url"}
 
 // issueFieldList reads --fields: API field names, matched without regard to
 // case, separated by commas. Repeated names count once.

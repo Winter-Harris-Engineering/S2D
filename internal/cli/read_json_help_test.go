@@ -230,6 +230,7 @@ func TestCommentBodyFile(t *testing.T) {
 			}
 			posted = body.Body
 			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"comment":{"id":"c"}}`))
 		default:
 			http.NotFound(w, r)
 		}

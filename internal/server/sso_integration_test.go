@@ -171,10 +171,11 @@ func TestSSOJITOrdinaryAccessAndExistingPasswordAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	flow := h.start("/projects?filter=mine#ignored")
+	// A plain anchor, such as a comment link's, survives sign-in.
+	flow := h.start("/projects?filter=mine#comment-1f2e")
 	r := h.complete(flow, nil)
 	assertSSOStatus(t, r, 302)
-	if r.Header().Get("Location") != "/projects?filter=mine" || r.Header().Get("Cache-Control") != "no-store" || r.Header().Get("Referrer-Policy") != "no-referrer" {
+	if r.Header().Get("Location") != "/projects?filter=mine#comment-1f2e" || r.Header().Get("Cache-Control") != "no-store" || r.Header().Get("Referrer-Policy") != "no-referrer" {
 		t.Fatalf("callback headers: %v", r.Header())
 	}
 	cleared := ssoResponseCookie(t, r, ssoCookie)
@@ -453,7 +454,7 @@ func TestSafeSSOReturnTo(t *testing.T) {
 			t.Errorf("unsafe return %q -> %q", unsafe, got)
 		}
 	}
-	for raw, want := range map[string]string{"/": "/", "/projects/123?view=board#issue": "/projects/123?view=board", "/auth/device?userCode=ABC": "/auth/device?userCode=ABC", "/projects?next=https%3A%2F%2Fevil.test": "/projects?next=https%3A%2F%2Fevil.test"} {
+	for raw, want := range map[string]string{"/": "/", "/projects/123?view=board#issue": "/projects/123?view=board#issue", "/projects/1/issues/2#comment-9f0c-2b_A": "/projects/1/issues/2#comment-9f0c-2b_A", "/projects/1#a%20b": "/projects/1", "/projects/1#%3Cscript%3E": "/projects/1", "/projects/1#x/y": "/projects/1", "/auth/device?userCode=ABC": "/auth/device?userCode=ABC", "/projects?next=https%3A%2F%2Fevil.test": "/projects?next=https%3A%2F%2Fevil.test"} {
 		if got := safeSSOReturnTo(raw); got != want {
 			t.Errorf("return %q=%q want=%q", raw, got, want)
 		}
