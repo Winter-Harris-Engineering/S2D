@@ -1,5 +1,7 @@
 package cli
 
+import "strings"
+
 // The same option definitions drive parsing and help. Keep output contracts and
 // examples beside the command, so adding a command does not hide its options.
 type commandSpec struct {
@@ -154,15 +156,18 @@ var commandCatalog = map[string]commandSpec{
 			{"label", "string", "", "Filter by label name or ID, or none for issues without labels; requires S2D server 0.2.0 or later"},
 			{"milestone", "string", "", "Filter by milestone title or ID, or none for issues without one"},
 			{"assignee", "string", "", "Filter by project member email or ID, me, or unassigned"},
-			{"due", "string", "", "overdue or upcoming, by your local calendar day; excludes done issues"}},
-		notes:    "Filters combine and apply to the whole project before paging. An unknown label, milestone, or assignee fails instead of listing nothing. Use --project or an optional active project selected with s2d projects use.",
-		output:   "An array of complete issue objects, including [] when empty.",
-		examples: []string{`s2d issues list --project s2d --status ready --query "login" --json`, `s2d issues list --project s2d --label cli --milestone "Version one" --assignee me --json`, "s2d issues list --project s2d --priority high --due overdue"},
+			{"due", "string", "", "overdue or upcoming, by your local calendar day; excludes done issues"},
+			{"fields", "string", "", "With --json, keep only these comma-separated issue fields, such as number,title,status,priority,labels"},
+			{"limit", "int", "", "Stop after this many matching issues, highest number first; by default every page is read"}},
+		notes:    "Filters combine and apply to the whole project before paging. An unknown label, milestone, or assignee fails instead of listing nothing. --fields takes the API's field names: " + strings.Join(issueFields, ", ") + "; a field the server doesn't return is left out. Use --project or an optional active project selected with s2d projects use.",
+		output:   "An array of complete issue objects, including [] when empty; with --fields, each object has only those fields.",
+		examples: []string{`s2d issues list --project s2d --status ready --query "login" --json`, `s2d issues list --project s2d --label cli --milestone "Version one" --assignee me --json`, "s2d issues list --project s2d --priority high --due overdue", "s2d issues list --project s2d --status ready --json --fields number,title,status,priority,labels --limit 20"},
 	},
 	"issues show": {
 		usage:    "issues show [--project <name-or-slug-or-id>] --number <number> [options]",
 		summary:  "Show an issue with its comments and attributed activity.",
 		options:  []commandOption{projectOption, numberOption},
+		notes:    "Human output lists the issue's fields, then its description and acceptance notes indented under their headings, then activity and comments in one timeline, oldest first. Times are local; a due date set as a date shows as YYYY-MM-DD. Use --json for the exact text.",
 		output:   `{"item":{…},"activity":[…],"comments":[…]}`,
 		examples: []string{"s2d issues show --project s2d --number 12 --json"},
 	},

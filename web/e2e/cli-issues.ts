@@ -104,6 +104,14 @@ export function verifyCLIIssueTextFiltersAndVersions(cli: string, env: NodeJS.Pr
   const unknownParameter = fail(['api', 'get', `projects/${project.id}/work-items?labels=${label.id}`]);
   expect(unknownParameter).toMatchObject({ status: 400, error: expect.stringContaining('unknown query parameter "labels"') });
 
+  // --fields keeps only the named fields, and --limit stops early, highest number first.
+  expect(run(['issues', 'list', ...scope, '--fields', 'number,Title,milestone', '--limit', '2'])).toEqual([
+    { number: later.number, title: 'Later work' },
+    { number: planned.number, title: 'Filtered work', milestone: expect.objectContaining({ title: 'Filter milestone' }) },
+  ]);
+  expect(exec(['issues', 'list', ...scope, '--limit', '1']).stdout).toBe(`#${later.number}\tbacklog\tlow\tunassigned\tLater work\n`);
+  expect(fail(['issues', 'list', ...scope, '--fields', 'number,size']).error).toContain('--fields names unknown issue field "size"; use id, projectId, number');
+
   // Updates send only the fields given; --if-version refuses a stale rewrite.
   run(['api', 'patch', `projects/${project.id}/work-items/${planned.id}`, '--data', '{"status":"done"}']);
   const partial = run(['issues', 'update', ...scope, '--number', String(planned.number), '--priority', 'urgent']).item as Issue;

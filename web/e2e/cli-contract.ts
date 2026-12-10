@@ -56,7 +56,9 @@ export function verifyCLIJSONWrites(cli: string, env: NodeJS.ProcessEnv, organiz
   const missingValue = spawnSync(cli, ['issues', 'create', ...scope, '--json', '--title'], { env, encoding: 'utf8' });
   expect(missingValue.status).toBe(1);
   expect(missingValue.stdout).toBe('');
-  expect(JSON.parse(missingValue.stderr)).toMatchObject({ error: expect.stringContaining('flag needs an argument') });
+  expect(JSON.parse(missingValue.stderr)).toMatchObject({ error: '--title needs a value; run s2d issues create --help' });
+  expect(fail('issues', 'list', ...scope, '--labels', 'cli')).toEqual({ error: 'unknown flag --labels; run s2d issues list --help' });
+  expect(fail('issues', 'show', ...scope, '--number', 'one')).toEqual({ error: '--number must be a whole number; run s2d issues show --help' });
   expect(fail('issues', 'delete', ...scope, '--number', '1')).toMatchObject({ error: expect.stringContaining('--confirm') });
   expect(run('issues', 'list', ...scope)).toHaveLength(1);
   expect(run('issues', 'delete', ...scope, '--number', '1', '--confirm')).toEqual({ deleted: true, resource: 'issue', projectId: project.id, id: item.id, number: 1 });

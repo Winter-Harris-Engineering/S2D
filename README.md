@@ -80,7 +80,7 @@ gemini skills install https://github.com/Winter-Harris-Engineering/S2D.git --pat
 
 ```sh
 npx skills add Winter-Harris-Engineering/S2D --skill s2d-project-management
-gh skill install Winter-Harris-Engineering/S2D s2d-project-management@skill-v0.2.0
+gh skill install Winter-Harris-Engineering/S2D s2d-project-management@skill-v0.3.0
 ```
 
 Both ask which agents to install into, such as Claude Code, Codex, Gemini CLI, or GitHub Copilot, and install into the current project by default. See [agent skill releases](docs/cli-distribution.md#agent-skill-releases) for updates and pinned versions.
