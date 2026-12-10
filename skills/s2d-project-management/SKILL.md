@@ -2,19 +2,19 @@
 name: s2d-project-management
 description: Use when planning, tracking, triaging, or reporting software work in an S2D project through its CLI or native JSON API. Covers project and issue selection, milestones, labels, status updates, evidence, and safe automation; not deployment or administrator setup.
 license: MIT
-compatibility: Requires the s2d CLI v0.2.0 or later, signed in to an S2D server with an ordinary account.
+compatibility: Requires the s2d CLI v0.3.0 or later, signed in to an S2D server with an ordinary account.
 ---
 
 # S2D project management
 
-Use S2D as the durable development board when the user asks to manage work there. A read-only status question does not authorize ticket changes. This workflow targets the S2D CLI v0.2.0 or later; `s2d update` installs the newest CLI release.
+Use S2D as the durable development board when the user asks to manage work there. A read-only status question does not authorize ticket changes. This workflow targets the S2D CLI v0.3.0 or later; `s2d update` installs the newest CLI release.
 
 ## Establish identity and scope
 
 1. Use the installed `s2d`. If it is missing, tell the user and point to the [CLI installers](https://github.com/Winter-Harris-Engineering/S2D#cli) instead of installing software without approval. In an S2D source checkout, `make cli` builds `bin/cli/s2d-<os>-<arch>`. Check `version --json` and command-specific `--help`; help works offline before configuration or login.
 2. Inspect `projects current --json`, `whoami --json`, `organizations list --json`, and `projects list --json`. Reuse the existing connection. Run `server <host-or-origin>` only to configure or intentionally change it: selecting even the same server clears login and active project. Use `login` when authentication is needed; `--no-browser` supports headless sessions. Never record passwords, tokens, or the private CLI configuration in tickets or the repository.
 3. Resolve the user's intended organization and project from live data. Prefer explicit `--project <id>` for automation; names/slugs may be ambiguous. Do not assume the project that tracks the current repository is the target for unrelated work. Inspect and respect a user-selected active project; never set one merely because only one project is accessible. Only run `projects use <name-or-slug-or-id>` when the user intends to save a default. With no default, supply `--project`; commands otherwise explain the missing scope. Explicit overrides never change the default.
-4. Before creating work, read that project's milestones, labels, and issues with `--json`, then `issues show` for likely duplicates and acceptance criteria. Friendly list commands return the complete set; native API collections require explicit cursor traversal. Issue numbers are local to a project, so always pair a number with the verified project.
+4. Before creating work, read that project's milestones and labels with `--json`, and its issues with `issues list --json --fields number,title,status,priority,labels`, which leaves out the full text; then `issues show --json` the likely duplicates for their acceptance criteria. Friendly list commands return the complete set; native API collections require explicit cursor traversal. Issue numbers are local to a project, so always pair a number with the verified project.
 
 ## Plan and complete work
 

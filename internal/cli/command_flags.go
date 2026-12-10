@@ -39,6 +39,8 @@ func (f *commandFlags) Int64(name string) *int64   { return f.integers[name] }
 
 // Interspersed options work for positional commands (server and api). Values
 // belong to their flag even when they look like --help or --json. -- ends flags.
+// Unknown flags, missing values, and invalid numbers and booleans are rejected
+// here, so every error names the flag with two dashes, as help writes it.
 func (f *commandFlags) Parse(args []string) error {
 	var options, positional []string
 	for i := 0; i < len(args); i++ {
@@ -52,14 +54,31 @@ func (f *commandFlags) Parse(args []string) error {
 			continue
 		}
 		options = append(options, value)
-		name, _, equals := strings.Cut(strings.TrimLeft(value, "-"), "=")
-		entry := f.Lookup(name)
-		if entry != nil && !equals && f.bools[name] == nil {
+		name, given, equals := strings.Cut(strings.TrimLeft(value, "-"), "=")
+		if f.Lookup(name) == nil {
+			// The flag package reports help requests and bad syntax, such as -=x.
+			if name == "" || name == "h" || name == "help" {
+				continue
+			}
+			return f.usageError("unknown flag --%s", name)
+		}
+		if f.bools[name] != nil {
+			if _, err := strconv.ParseBool(given); equals && err != nil {
+				return f.usageError("--%s must be true or false", name)
+			}
+			continue
+		}
+		if !equals {
 			if i+1 == len(args) {
-				return fmt.Errorf("flag needs an argument: -%s; run s2d %s --help", name, f.Name())
+				return f.usageError("--%s needs a value", name)
 			}
 			i++
-			options = append(options, args[i])
+			given = args[i]
+			options = append(options, given)
+		}
+		// The flag package reads integers the same way.
+		if _, err := strconv.ParseInt(given, 0, 64); f.integers[name] != nil && err != nil {
+			return f.usageError("--%s must be a whole number", name)
 		}
 	}
 	// A separator keeps positional text beginning with '-' literal.
@@ -67,6 +86,10 @@ func (f *commandFlags) Parse(args []string) error {
 		return fmt.Errorf("%w; run s2d %s --help", err, f.Name())
 	}
 	return nil
+}
+
+func (f *commandFlags) usageError(format string, args ...any) error {
+	return fmt.Errorf(format+"; run s2d %s --help", append(args, f.Name())...)
 }
 
 func commandPath(args []string) (string, int) {

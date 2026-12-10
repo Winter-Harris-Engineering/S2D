@@ -10,7 +10,7 @@
       "name": "s2d-project-management",
       "source": "./skills/s2d-project-management",
       "skills": ["./"],
-      "version": "0.2.0",
+      "version": "0.3.0",
       "description": "Plan, track, triage, and report software work in an S2D project through the s2d CLI or its JSON API.",
       "author": {
         "name": "Winter Harris Engineering"

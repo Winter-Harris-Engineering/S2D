@@ -368,6 +368,16 @@ type issueSummary struct {
 	DueAt           string              `json:"dueAt"`
 	Labels          []issueLabelSummary `json:"labels"`
 	Version         int64               `json:"version"`
+	// Servers from 0.2.0 name the assignee and milestone beside their IDs.
+	Assignee *struct {
+		DisplayName string `json:"displayName"`
+		Email       string `json:"email"`
+	} `json:"assignee"`
+	Milestone *struct {
+		Title string `json:"title"`
+	} `json:"milestone"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 type issueActivitySummary struct {
@@ -375,6 +385,7 @@ type issueActivitySummary struct {
 		DisplayName string `json:"displayName"`
 		Email       string `json:"email"`
 	} `json:"actor"`
+	Action    string    `json:"action"`
 	Detail    string    `json:"detail"`
 	CreatedAt time.Time `json:"createdAt"`
 }
@@ -559,72 +570,6 @@ func (runner *Runner) issues(ctx context.Context, args []string) error {
 	default:
 		return fmt.Errorf("unknown issues command %q", args[0])
 	}
-}
-
-func (runner *Runner) showIssue(ctx context.Context, config Config, args []string) error {
-	flags := newCommandFlags("issues show")
-	number := flags.Int64("number")
-	jsonOutput := flags.Bool("json")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if *number < 1 || flags.NArg() != 0 {
-		return errors.New("usage: s2d issues show [--project <name-or-slug-or-id>] --number <number>")
-	}
-	project, err := runner.scopedProject(ctx, config, flags)
-	if err != nil {
-		return err
-	}
-	if *jsonOutput {
-		return runner.showIssueJSON(ctx, config, project, *number)
-	}
-	issue, err := runner.resolveIssue(ctx, config, project, *number)
-	if err != nil {
-		return err
-	}
-	activity, err := runner.listIssueActivity(ctx, config, project.ID, issue.ID)
-	if err != nil {
-		return err
-	}
-	comments, err := runner.listIssueComments(ctx, config, project.ID, issue.ID)
-	if err != nil {
-		return err
-	}
-	milestone, err := runner.milestoneTitle(ctx, config, project.ID, issue.MilestoneID)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(runner.Out, "#%d %s\nStatus: %s\nPriority: %s\n", issue.Number, issue.Title, issue.Status, issue.Priority)
-	if issue.Description != "" {
-		fmt.Fprintf(runner.Out, "Description: %s\n", issue.Description)
-	}
-	if issue.AcceptanceNotes != "" {
-		fmt.Fprintf(runner.Out, "Acceptance notes: %s\n", issue.AcceptanceNotes)
-	}
-	if issue.DueAt != "" {
-		fmt.Fprintf(runner.Out, "Due: %s\n", issue.DueAt)
-	}
-	if milestone != "" {
-		fmt.Fprintf(runner.Out, "Milestone: %s\n", milestone)
-	}
-	if len(issue.Labels) > 0 {
-		names := make([]string, len(issue.Labels))
-		for index, label := range issue.Labels {
-			names[index] = label.Name
-		}
-		fmt.Fprintf(runner.Out, "Labels: %s\n", strings.Join(names, ", "))
-	}
-	fmt.Fprintln(runner.Out, "Activity:")
-	for _, event := range activity {
-		fmt.Fprintf(runner.Out, "%s\t%s <%s>\t%s\n", event.CreatedAt.Local().Format(time.RFC3339), event.Actor.DisplayName, event.Actor.Email, event.Detail)
-	}
-	if len(comments) > 0 {
-		fmt.Fprintln(runner.Out, "Comments:")
-		for _, comment := range comments {
-			fmt.Fprintf(runner.Out, "%s\t%s <%s>\t%s\n", comment.CreatedAt.Local().Format(time.RFC3339), comment.Author.DisplayName, comment.Author.Email, comment.Body)
-		}
-	}
-	return nil
 }
 
 func (runner *Runner) createIssue(ctx context.Context, config Config, args []string) error {

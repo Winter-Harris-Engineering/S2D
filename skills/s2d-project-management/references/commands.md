@@ -1,6 +1,6 @@
 # S2D CLI project-management reference
 
-This reference targets the S2D CLI v0.2.0 or later. Check `s2d version --json` and the installed CLI's `--help` before relying on a flag. `s2d update --check --json` reports whether a newer CLI release exists. In an S2D source checkout, `make cli` builds Linux/Windows AMD64/ARM64 clients; the Linux AMD64 executable is `bin/cli/s2d-linux-amd64`.
+This reference targets the S2D CLI v0.3.0 or later. Check `s2d version --json` and the installed CLI's `--help` before relying on a flag. `s2d update --check --json` reports whether a newer CLI release exists. In an S2D source checkout, `make cli` builds Linux/Windows AMD64/ARM64 clients; the Linux AMD64 executable is `bin/cli/s2d-linux-amd64`.
 
 Replace `PROJECT_ID`, `ISSUE_NUMBER`, and other uppercase placeholders with verified values before running commands. Write examples require the corresponding task authorization; example evidence must be replaced with actual results.
 
@@ -22,7 +22,7 @@ Every command except `help` accepts `--json`. Project-scoped commands take `--pr
 | `s2d projects use <name-or-slug-or-id>` | None; the only command that saves a default project |
 | `s2d projects current` | None |
 | `s2d projects clear` | None |
-| `s2d issues list` | `--project`, `--query`, `--status`, `--priority`, `--label <name-or-id-or-none>`, `--milestone <title-or-id-or-none>`, `--assignee <email-or-id-or-me-or-unassigned>`, `--due overdue\|upcoming` |
+| `s2d issues list` | `--project`, `--query`, `--status`, `--priority`, `--label <name-or-id-or-none>`, `--milestone <title-or-id-or-none>`, `--assignee <email-or-id-or-me-or-unassigned>`, `--due overdue\|upcoming`, `--fields <comma-separated-fields>` (with `--json`), `--limit <count>` |
 | `s2d issues show` | `--project`, `--number` (required) |
 | `s2d issues create` | `--project`, `--title` (required), `--description` or `--description-file`, `--acceptance-notes` or `--acceptance-notes-file`, `--status`, `--priority`, `--assignee`, `--due`, `--milestone`, `--labels` |
 | `s2d issues update` | `--project`, `--number` (required), at least one of `--title`, `--description`, `--description-file`, `--acceptance-notes`, `--acceptance-notes-file`, `--status`, `--priority`, `--assignee`, `--due`, `--milestone`, `--labels`, and optionally `--if-version` |
@@ -78,6 +78,7 @@ Every issue/label/milestone action uses explicit `--project` first, otherwise th
 ```bash
 s2d milestones list --project PROJECT_ID --json
 s2d labels list --project PROJECT_ID --json
+s2d issues list --project PROJECT_ID --status ready --json --fields number,title,status,priority,labels
 s2d issues list --project PROJECT_ID --query login --status ready --json
 s2d issues list --project PROJECT_ID --label LABEL_NAME --milestone "First release" --assignee me --priority high --json
 s2d issues list --project PROJECT_ID --due overdue --json
@@ -104,6 +105,7 @@ s2d issues show --project PROJECT_ID --number ISSUE_NUMBER --json
 - `issues create` requires a title and resolved scope (explicit or active); defaults are `backlog` and `medium`. `issues update` requires a positive project-local number and at least one field, and sends only the fields given, so changes others made to other fields are kept.
 - Every issue has a `version` that rises with each change. When rewriting text based on an earlier `issues show --json`, pass that `item.version` with `--if-version`. If the issue changed since, nothing is written and the command fails with status 409, naming the current version: read the issue again, merge, and retry. `--if-version` and `--label` need S2D server 0.2.0 or later; with an older server they fail with a `requires S2D server 0.2.0 or later` message.
 - Status values: `backlog`, `ready`, `in_progress`, `done`. Priorities: `low`, `medium`, `high`, `urgent`. `issues list` filters by `--query`, `--status`, `--priority`, `--label`, `--milestone`, `--assignee`, and `--due`; they combine and apply to the whole project. `--label` and `--milestone` take a name, title, or ID, or `none`; `--assignee` takes an email, ID, `me`, or `unassigned`; `--due` is `overdue` or `upcoming` by the local date. An unknown label, milestone, or assignee fails instead of listing nothing.
+- `issues list --json` returns every field of every issue, including full descriptions. To choose work, list with `--fields number,title,status,priority,labels` (the API's field names; an unknown name fails and lists the valid ones), then `issues show --json` only the issues you need. `--limit N` stops after N issues, highest number first, without reading further pages.
 - Planning fields: `--description`, `--acceptance-notes`, `--due`, `--milestone <title-or-id>`, `--labels <comma-separated-names-or-ids>` (at most 20), and `--assignee <email-or-id-or-me>`. Labels/milestones must belong to this project; assignees must be enabled effective project members. Prefer IDs when names are ambiguous. Issue JSON names the milestone and assignee beside their IDs.
 - Pass long, multiline, or technical text through a file instead of an inline flag, so the shell cannot change backticks, `$`, or quotes: `--description-file`, `--acceptance-notes-file`, `--body-file`, and `api --data-file`, with `-` for standard input (one flag per command). Files must be UTF-8; a byte-order mark is removed and CRLF becomes LF. Missing, empty, oversize, UTF-16, non-UTF-8, and NUL-containing files fail before any request. Clear a field with an empty inline value, such as `--description ""`, never an empty file.
 - Issue and milestone due dates accept `YYYY-MM-DD` or RFC3339; date-only values use noon UTC. Use an agreed date, not a copied example deadline. Clear with `--due none`, `--assignee none`, `--milestone none`, or `--labels none`. Empty strings clear description/acceptance notes.
@@ -127,7 +129,7 @@ s2d issues delete --project PROJECT_ID --number ISSUE_NUMBER --confirm --json
 
 ## Help and JSON results
 
-Help at root/group/leaf levels is offline and lists flags, defaults, accepted values, constraints, examples, and result shapes. Options can follow positional arguments. Boolean false uses `--closed=false`, not `--closed false`. String values resembling `--help`/`--json` remain literal; `--` ends option parsing. Unknown flags, missing values, and extra positional arguments fail before a write.
+Help at root/group/leaf levels is offline and lists flags, defaults, accepted values, constraints, examples, and result shapes. Errors name flags with two dashes, such as `unknown flag --tags` or `--number must be a whole number`. Options can follow positional arguments. Boolean false uses `--closed=false`, not `--closed false`. String values resembling `--help`/`--json` remain literal; `--` ends option parsing. Unknown flags, missing values, and extra positional arguments fail before a write.
 
 Every operational action accepts `--json`; native `api` always emits JSON. Success writes one JSON value plus a newline to stdout. Failure exits 1, leaves stdout clean, and writes `{"error":"…","status":403}` to stderr; `status` is omitted without an HTTP failure status. Help stays readable text.
 
@@ -135,7 +137,7 @@ Every operational action accepts `--json`; native `api` always emits JSON. Succe
 | --- | --- |
 | `version` | `{"version":"…"}` |
 | `whoami` | The complete user object |
-| Friendly lists | Complete arrays, including `[]`; all pages are followed |
+| Friendly lists | Complete arrays, including `[]`; all pages are followed. `issues list --fields` keeps only the named fields, and `--limit` stops early |
 | `issues show` | `{"item":{…},"activity":[…],"comments":[…]}` |
 | Project create | `{"project":{…}}` |
 | Issue create/update | `{"item":{…}}` |
