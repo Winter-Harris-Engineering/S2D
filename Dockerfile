@@ -11,7 +11,7 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine AS go-source
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS go-source
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

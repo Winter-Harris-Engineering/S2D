@@ -10,9 +10,9 @@ This process keeps a small, modular codebase and a calm human UI while making CL
 
 ## Run locally
 
-Requirements include Node 24+, npm, and a patched Go toolchain. Use Go 1.26.11 or newer in the 1.26 series, or Go 1.27.4 or newer in the 1.27 series.
+Requirements include Node 24+, npm, and a patched Go toolchain. Use Go 1.26.12 or newer in the 1.26 series, or Go 1.27.5 or newer in the 1.27 series.
 
-CI and the production container build use Go 1.27.4.
+CI and the production container build use Go 1.27.5.
 
 ```bash
 make

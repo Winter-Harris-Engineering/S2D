@@ -791,6 +791,8 @@ test('organization workspaces and native CLI workflows', async ({ page, browser 
   linkedDialog = signedOutPage.getByRole('dialog', { name: 'Issue #1' });
   linkedArticle = linkedDialog.getByRole('article', { name: `Comment by ${adminName}` }).filter({ hasText: 'Open the issue at this comment' });
   await expect(linkedArticle).toBeFocused();
+  // Sign this browser out, so the account's session list below shows only the main one.
+  expect((await signedOutPage.request.post('/api/v1/auth/logout')).status()).toBe(204);
   await signedOutContext.close();
 
   await page.goto('/projects/' + cliProjectID + '/issues/1');
@@ -830,6 +832,9 @@ test('organization workspaces and native CLI workflows', async ({ page, browser 
   const labelFilter = page.getByRole('textbox', { name: 'Filter by label' });
   await labelFilter.focus();
   await page.keyboard.type('Feat');
+  // Choose an option once the list shows it, as a person would: keys pressed
+  // sooner can outrun the list's own setup and be lost.
+  await expect(page.getByRole('option', { name: 'Feature', exact: true })).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(labelFilter).toHaveValue('Feature');
@@ -838,6 +843,7 @@ test('organization workspaces and native CLI workflows', async ({ page, browser 
   await labelFilter.focus();
   await page.keyboard.press('Control+A');
   await page.keyboard.type('No labels');
+  await expect(page.getByRole('option', { name: 'No labels', exact: true })).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(labelFilter).toHaveValue('No labels');

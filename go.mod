@@ -1,8 +1,8 @@
 module s2d
 
-go 1.26.11
+go 1.26.12
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
