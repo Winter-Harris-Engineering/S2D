@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -148,11 +149,13 @@ func TestGitHubAssetRedirectBoundary(t *testing.T) {
 }
 
 // updateFixture serves a release list holding release, after any others, in
-// pages, and serves release by its tag or by alias.
+// pages, and serves release by its tag or by alias. Its binary is this test
+// binary, which prints identity when run as the staged CLI.
 type updateFixture struct {
 	tag      string
 	alias    string
 	binary   []byte
+	identity string
 	checksum string
 	status   map[string]int
 	release  cliRelease
@@ -174,7 +177,18 @@ func newUpdateFixture(t *testing.T) *updateFixture {
 	previousVersion := Version
 	Version = "1.0.1"
 	t.Cleanup(func() { Version = previousVersion })
-	fixture := &updateFixture{tag: "cli-v1.0.2", binary: []byte("#!/bin/sh\nprintf '{\"version\":\"1.0.2\"}\\n'\n"), status: map[string]int{}}
+	if runtime.GOOS == "windows" {
+		// Windows swaps the CLI only after this process exits; these tests
+		// check the immediate replacement other platforms make.
+		previousReplace := updateReplace
+		updateReplace = func(target, staged string) (bool, error) { return false, os.Rename(staged, target) }
+		t.Cleanup(func() { updateReplace = previousReplace })
+	}
+	binary, err := testBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := &updateFixture{tag: "cli-v1.0.2", binary: binary, identity: `{"version":"1.0.2"}`, status: map[string]int{}}
 	fixture.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fixture.requests = append(fixture.requests, r.URL.RequestURI())
 		if r.Header.Get("Authorization") != "" {
@@ -231,6 +245,7 @@ func fixtureRunner(t *testing.T, fixture *updateFixture) (*Runner, *bytes.Buffer
 	if err := os.WriteFile(target, []byte("old binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv(fakeCLIOutput, fixture.identity)
 	runner := New()
 	output := &bytes.Buffer{}
 	runner.Out = output
@@ -269,7 +284,7 @@ func TestCLIUpdateJourneyAndFailures(t *testing.T) {
 		message string
 	}{
 		{"bad hash", func(f *updateFixture) { f.checksum = strings.Repeat("0", 64) + "  s2d-linux-amd64\n" }, "SHA256"},
-		{"wrong identity", func(f *updateFixture) { f.binary = []byte("#!/bin/sh\necho '{\"version\":\"9.9.9\"}'\n") }, "wrong version"},
+		{"wrong identity", func(f *updateFixture) { f.identity = `{"version":"9.9.9"}` }, "wrong version"},
 		{"unrunnable", func(f *updateFixture) { f.binary = []byte("not executable") }, "run staged CLI"},
 		{"missing asset", func(f *updateFixture) {
 			f.release.Assets = []releaseAsset{{Name: "SHA256SUMS", URL: f.server.URL + "/assets/sums"}}
@@ -279,7 +294,7 @@ func TestCLIUpdateJourneyAndFailures(t *testing.T) {
 			f.release.Assets = []releaseAsset{{Name: "s2d-linux-amd64", URL: f.server.URL + "/assets/cli"}}
 		}, "missing SHA256SUMS"},
 		{"sums HTTP error", func(f *updateFixture) { f.status["/assets/sums"] = 503 }, "download SHA256SUMS"},
-		{"bad identity JSON", func(f *updateFixture) { f.binary = []byte("#!/bin/sh\necho nonsense\n") }, "wrong version"},
+		{"bad identity JSON", func(f *updateFixture) { f.identity = "nonsense" }, "wrong version"},
 		{"http error", func(f *updateFixture) { f.status["/assets/cli"] = 503 }, "HTTP 503"},
 		{"redirect", func(f *updateFixture) { f.status["/assets/cli"] = 302 }, "HTTP 302"},
 	} {

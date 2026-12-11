@@ -1,7 +1,7 @@
 import { ActionIcon, Alert, Avatar, Badge, Button, Divider, Group, Modal, MultiSelect, Select, Skeleton, Stack, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconMessagePlus, IconTrash } from '@tabler/icons-react';
-import { useCallback, useEffect, useState } from 'react';
+import { IconLink, IconMessagePlus, IconTrash } from '@tabler/icons-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, jsonBody } from '../../api';
 import { AsyncError } from '../AsyncState';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -70,7 +70,7 @@ function fieldList(fields: DraftField[]) {
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
-export function WorkItemDialog({ opened, projectID, members, labels, milestones, currentUserID, isAdmin, item, canEdit, onClose, onSaved }: {
+export function WorkItemDialog({ opened, projectID, members, labels, milestones, currentUserID, isAdmin, item, canEdit, focusCommentID, onClose, onSaved }: {
   opened: boolean;
   projectID: string;
   members: ProjectMember[];
@@ -80,6 +80,8 @@ export function WorkItemDialog({ opened, projectID, members, labels, milestones,
   isAdmin: boolean;
   item?: WorkItem;
   canEdit: boolean;
+  // The comment a link opened the issue at, from #comment-<ID>.
+  focusCommentID?: string;
   onClose(): void;
   onSaved(): Promise<void>;
 }) {
@@ -99,6 +101,24 @@ export function WorkItemDialog({ opened, projectID, members, labels, milestones,
     return { activity: activity.activity, comments: comments.comments };
   }, [item, projectID]);
   const history = useAsyncResource(loadHistory, 'Unable to load issue discussion', Boolean(opened && item));
+
+  // A comment's link opens the issue at that comment: once the discussion has
+  // loaded, scroll to the comment and focus it, once per opening. The timer
+  // runs after the dialog's focus trap, which focuses the first field from a
+  // timer set when the dialog opened.
+  const focusedComment = useRef('');
+  useEffect(() => {
+    if (!opened) focusedComment.current = '';
+    if (!opened || !focusCommentID || focusedComment.current === focusCommentID || !history.data) return;
+    const timer = window.setTimeout(() => {
+      const target = document.getElementById(`comment-${focusCommentID}`);
+      if (!target) return;
+      focusedComment.current = focusCommentID;
+      target.scrollIntoView({ block: 'center' });
+      target.focus({ preventScroll: true });
+    });
+    return () => window.clearTimeout(timer);
+  }, [opened, focusCommentID, history.data]);
 
   // Start a draft when the dialog opens, shows another issue, or receives a newer
   // version; a fresh copy of the same version keeps what the person typed.
@@ -170,6 +190,17 @@ export function WorkItemDialog({ opened, projectID, members, labels, milestones,
     }
   };
 
+  // Copy the issue's web link; servers before 0.3.0 send no url, so build it.
+  const copyLink = async () => {
+    const link = item!.url ?? `${window.location.origin}/projects/${projectID}/issues/${item!.number}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      notifications.show({ color: 'teal', message: `Copied the link to issue #${item!.number}` });
+    } catch {
+      notifications.show({ color: 'red', message: `Unable to copy the link. Copy it from the address bar: ${link}` });
+    }
+  };
+
   const removeComment = async (commentID: string) => {
     setError('');
     try {
@@ -208,13 +239,13 @@ export function WorkItemDialog({ opened, projectID, members, labels, milestones,
         <Divider />
         <Title order={3} size="h4">Discussion</Title>
         {history.error && <AsyncError title="Discussion unavailable" detail={history.error} onRetry={() => void history.reload()} />}
-        {history.loading ? <Skeleton h={90} radius="md" /> : <Stack gap="md">{history.data?.comments.map((entry) => <Group key={entry.id} align="start" wrap="nowrap"><Avatar size={30} radius="xl" color="cyan">{entry.author.displayName.slice(0, 1)}</Avatar><div style={{ flex: 1 }}><Group justify="space-between"><Text size="sm" fw={650}>{entry.author.displayName}</Text>{(isAdmin || entry.author.id === currentUserID) && <ActionIcon color="red" variant="subtle" aria-label={`Delete comment by ${entry.author.displayName}`} onClick={() => void removeComment(entry.id)}><IconTrash size={15} /></ActionIcon>}</Group><Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{entry.body}</Text><Text size="xs" c="dimmed">{formatDateTime(entry.createdAt)}</Text></div></Group>)}{history.data?.comments.length === 0 && <Text size="sm" c="dimmed">No comments yet.</Text>}</Stack>}
+        {history.loading ? <Skeleton h={90} radius="md" /> : <Stack gap="md">{history.data?.comments.map((entry) => <Group key={entry.id} id={`comment-${entry.id}`} tabIndex={-1} role="article" aria-label={`Comment by ${entry.author.displayName}`} data-linked={entry.id === focusCommentID || undefined} className="issue-comment" align="start" wrap="nowrap"><Avatar size={30} radius="xl" color="cyan">{entry.author.displayName.slice(0, 1)}</Avatar><div style={{ flex: 1 }}><Group justify="space-between"><Text size="sm" fw={650}>{entry.author.displayName}</Text>{(isAdmin || entry.author.id === currentUserID) && <ActionIcon color="red" variant="subtle" aria-label={`Delete comment by ${entry.author.displayName}`} onClick={() => void removeComment(entry.id)}><IconTrash size={15} /></ActionIcon>}</Group><Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{entry.body}</Text><Text size="xs" c="dimmed">{formatDateTime(entry.createdAt)}</Text></div></Group>)}{history.data?.comments.length === 0 && <Text size="sm" c="dimmed">No comments yet.</Text>}</Stack>}
         <Group align="end"><Textarea label="Add comment" autosize minRows={2} flex={1} value={comment} onChange={(event) => setComment(event.currentTarget.value)} /><Button leftSection={<IconMessagePlus size={16} />} disabled={!comment.trim()} onClick={() => void addComment()}>Comment</Button></Group>
         <Divider />
         <Title order={3} size="h4">Activity</Title>
         {history.loading ? <Skeleton h={72} radius="md" /> : <Stack gap="md">{history.data?.activity.map((event) => <Group key={event.id} align="start" wrap="nowrap"><Avatar size={30} radius="xl" color="violet">{event.actor.displayName.slice(0, 1)}</Avatar><div><Text size="sm"><Text component="span" fw={650}>{event.actor.displayName}</Text> {event.detail.charAt(0).toLowerCase() + event.detail.slice(1)}</Text><Text size="xs" c="dimmed">{formatDateTime(event.createdAt)}</Text></div></Group>)}</Stack>}
       </>}
-      <Group justify={item ? "space-between" : "flex-end"}>{item && <Text size="xs" c="dimmed">Created {formatDate(item.createdAt)}</Text>}{canEdit && <Button disabled={!draft.title.trim() || Boolean(conflict)} onClick={() => void save()}>{item ? 'Save issue' : 'Create issue'}</Button>}</Group>
+      <Group justify={item ? "space-between" : "flex-end"}>{item && <Text size="xs" c="dimmed">Created {formatDate(item.createdAt)}</Text>}<Group gap="sm">{item && <Button variant="default" leftSection={<IconLink size={16} />} onClick={() => void copyLink()}>Copy link</Button>}{canEdit && <Button disabled={!draft.title.trim() || Boolean(conflict)} onClick={() => void save()}>{item ? 'Save issue' : 'Create issue'}</Button>}</Group></Group>
     </Stack>
   </Modal>;
 }

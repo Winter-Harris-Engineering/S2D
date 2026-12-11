@@ -583,6 +583,8 @@ func TestRequestAndConfigFailurePaths(t *testing.T) {
 		t.Setenv("S2D_CONFIG", "")
 		t.Setenv("XDG_CONFIG_HOME", "")
 		t.Setenv("HOME", "")
+		// Windows finds the user config directory through %AppData%.
+		t.Setenv("AppData", "")
 		withoutPath := New()
 		if _, err := withoutPath.configPath(); err == nil {
 			t.Fatal("missing user config directory was accepted")

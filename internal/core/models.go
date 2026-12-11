@@ -129,6 +129,9 @@ type WorkItem struct {
 	// Version starts at 1 and rises by one with every change to the issue's
 	// fields or labels. A conditional update names the version it read.
 	Version int64 `json:"version"`
+	// URL opens the issue in the web app. The server fills it in from its
+	// public URL when it responds.
+	URL string `json:"url,omitempty"`
 }
 
 type WorkItemActivity struct {

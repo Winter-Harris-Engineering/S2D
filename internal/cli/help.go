@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"flag"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 )
@@ -52,10 +54,7 @@ func (runner *Runner) showHelp(args []string) error {
 		fmt.Fprintf(&b, "\nRun s2d %s <command> --help for flags and examples.\n", key)
 	} else {
 		b.WriteString("\nOptions:\n")
-		flags := newCommandFlags(key)
-		flags.SetOutput(&b)
-		flags.PrintDefaults()
-		b.WriteString("  -h, --help\n        Show this help without logging in or contacting a server\n")
+		writeOptions(&b, newCommandFlags(key))
 		fmt.Fprintf(&b, "\nJSON output:\n  %s\n", spec.output)
 	}
 	if spec.notes != "" {
@@ -69,4 +68,21 @@ func (runner *Runner) showHelp(args []string) error {
 	}
 	_, err := fmt.Fprint(runner.Out, b.String())
 	return err
+}
+
+// optionIndent indents each option's description under its name.
+const optionIndent = "        "
+
+// writeOptions lists the flags a command accepts, in the order the flag
+// package sorts them, with two dashes as everywhere else, the kind of value
+// each takes, and any default. The flag package's own listing uses one dash.
+func writeOptions(w io.Writer, flags *commandFlags) {
+	flags.VisitAll(func(option *flag.Flag) {
+		kind, description := flag.UnquoteUsage(option)
+		if kind == "string" && option.DefValue != "" {
+			description += fmt.Sprintf(" (default %q)", option.DefValue)
+		}
+		fmt.Fprintf(w, "  %s\n%s%s\n", strings.TrimSpace("--"+option.Name+" "+kind), optionIndent, description)
+	})
+	fmt.Fprintf(w, "  -h, --help\n%sShow this help without logging in or contacting a server\n", optionIndent)
 }

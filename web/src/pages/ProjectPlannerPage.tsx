@@ -29,7 +29,7 @@ import {
   IconUsers,
 } from '@tabler/icons-react';
 import { useCallback, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { AsyncError } from '../components/AsyncState';
@@ -59,6 +59,9 @@ const priorities: Array<{ value: WorkItemPriority; label: string; color: string 
 export function ProjectPlannerPage() {
   const { projectID = '', issueNumber } = useParams();
   const navigate = useNavigate();
+  const { hash } = useLocation();
+  // A comment's link ends in #comment-<comment ID>.
+  const focusCommentID = hash.startsWith('#comment-') ? hash.slice('#comment-'.length) : undefined;
   const { user } = useAuth();
   const [view, setView] = useState<'board' | 'list'>('board');
   const [query, setQuery] = useState('');
@@ -206,7 +209,7 @@ export function ProjectPlannerPage() {
       </Group>
 
       <WorkItemDialog opened={creating} projectID={project.id} members={members} labels={labels} milestones={milestones} currentUserID={user?.id ?? ''} isAdmin={user?.role === 'admin'} canEdit={canEdit} onClose={() => setCreating(false)} onSaved={async () => { setCreating(false); await reload(); }} />
-      <WorkItemDialog opened={Boolean(selected)} projectID={project.id} members={members} labels={labels} milestones={milestones} currentUserID={user?.id ?? ''} isAdmin={user?.role === 'admin'} item={selected ?? undefined} canEdit={canEdit} onClose={closeIssue} onSaved={async () => { closeIssue(); await reload(); }} />
+      <WorkItemDialog opened={Boolean(selected)} projectID={project.id} members={members} labels={labels} milestones={milestones} currentUserID={user?.id ?? ''} isAdmin={user?.role === 'admin'} item={selected ?? undefined} canEdit={canEdit} focusCommentID={focusCommentID} onClose={closeIssue} onSaved={async () => { closeIssue(); await reload(); }} />
       <ProjectSettingsDialog opened={editingSettings} project={project} members={members} onClose={() => setEditingSettings(false)} onSaved={async () => { setEditingSettings(false); await reload(); }} onDeleted={() => navigate('/projects')} />
       <PlanningFieldsDialog opened={managingFields} projectID={project.id} labels={labels} milestones={milestones} onClose={() => setManagingFields(false)} onChanged={reload} />
       <ProjectMembersDialog project={managingAccess ? project : null} onClose={() => { setManagingAccess(false); void reload(); }} />

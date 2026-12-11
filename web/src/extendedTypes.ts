@@ -26,6 +26,8 @@ export interface WorkItemComment {
   author: User;
   body: string;
   createdAt: string;
+  // Opens the issue at this comment.
+  url?: string;
 }
 
 export interface AuditEvent {

@@ -64,10 +64,21 @@ func (runner *Runner) commentIssue(ctx context.Context, config Config, args []st
 		return err
 	}
 	path := "/api/v1/projects/" + url.PathEscape(project.ID) + "/work-items/" + url.PathEscape(issue.ID) + "/comments"
-	if done, err := runner.mutation(ctx, config, http.MethodPost, path, map[string]string{"body": *body}, nil, *flags.Bool("json")); done || err != nil {
+	var result struct {
+		Comment struct {
+			ID  string `json:"id"`
+			URL string `json:"url"`
+		} `json:"comment"`
+	}
+	if done, err := runner.mutation(ctx, config, http.MethodPost, path, map[string]string{"body": *body}, &result, *flags.Bool("json")); done || err != nil {
 		return err
 	}
-	fmt.Fprintf(runner.Out, "Commented on #%d %s\n", issue.Number, issue.Title)
+	// Servers before 0.3.0 send no link, so the CLI builds the comment's anchor.
+	link := result.Comment.URL
+	if link == "" {
+		link = issueLink(config, project.ID, issue) + "#comment-" + result.Comment.ID
+	}
+	fmt.Fprintf(runner.Out, "Commented on #%d %s\n%s\n", issue.Number, issue.Title, link)
 	return nil
 }
 

@@ -55,6 +55,14 @@ s2d issues list --project control-plane --label bug --limit 10
 
 Issue commands accept a project name, slug or ID, or an optional active project, and find an issue by its number with one request. `issues show` prints the issue's fields (including assignee, creator, and created and updated times in local time; a due date set as a date shows as `YYYY-MM-DD`), its description and acceptance notes indented under their own headings, and activity and comments as one timeline, oldest first; `issues show --json` gives the exact text. `issues comment` contributes to the shared discussion, and `--assignee none`, `--milestone none`, `--labels none`, or `--due none` clear optional fields. `--assignee me` selects you on `issues create`, `issues update`, and `issues list`. Issue due dates accept `YYYY-MM-DD` or RFC3339; date-only values use noon UTC. Empty strings clear descriptions and acceptance notes.
 
+`issues create`, `issues update`, and `issues show` print the issue's web link, and `issues comment` prints the comment's link, which opens the issue at that comment. In JSON output the links are the `url` fields that servers from 0.3.0 send. With an older server, human output builds the same links from the server address the CLI uses:
+
+```text
+$ s2d issues comment --project control-plane --number 12 --body-file evidence.md
+Commented on #12 Ship the first milestone
+https://s2d.example.com/projects/6f1c…/issues/12#comment-0b9e…
+```
+
 `issues update` sends only the fields you give, so a change someone else made to another field after you last read the issue stays. Every issue has a `version`, shown by `issues show --json`, that rises with each change. When you rewrite text based on an earlier read, pass that read's version with `--if-version`: if anyone changed the issue since, nothing is written and the command fails, naming the current version (with `--json`, the error has status 409). Read the issue again, then retry. With a server before 0.2.0, which replaces every field, `issues update` sends the whole issue as it read it, and `--if-version` fails with `--if-version requires S2D server 0.2.0 or later`.
 
 ```bash
@@ -96,10 +104,10 @@ Successful JSON commands write exactly one JSON value plus a newline to stdout, 
 | `version` | `{"version":"…"}` |
 | `whoami` | Complete user object |
 | Organization/project/issue/label/milestone lists | Array of complete objects; `[]` when empty; follows all pages. `issues list --fields` keeps only the named fields, and `--limit` stops after that many issues |
-| `issues show` | `{"item":{…},"activity":[…],"comments":[…]}` |
+| `issues show` | `{"item":{…},"activity":[…],"comments":[…]}`; the item and each comment include `url` from server 0.3.0 |
 | Project create | Original API envelope `{"project":{…}}` |
-| Issue create/update | Original API envelope `{"item":{…}}`, including `version`, and `milestone` and `assignee` summaries when set on server 0.2.0 or later; a stale `--if-version` fails with status 409 |
-| Issue comment | Original API envelope `{"comment":{…}}`, including comment ID, author and timestamp |
+| Issue create/update | Original API envelope `{"item":{…}}`, including `version`, and `milestone` and `assignee` summaries when set on server 0.2.0 or later, and `url` on server 0.3.0 or later; a stale `--if-version` fails with status 409 |
+| Issue comment | Original API envelope `{"comment":{…}}`, including comment ID, author and timestamp, and `url` on server 0.3.0 or later |
 | Label create | Original API envelope `{"label":{…}}` |
 | Milestone create/update | Original API envelope `{"milestone":{…}}`; use milestone listing for aggregated progress counts |
 | Issue/label/milestone delete | `{"deleted":true,"resource":"issue\|label\|milestone","projectId":"…","id":"…"}`; issues also include `number` |

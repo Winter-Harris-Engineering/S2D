@@ -60,6 +60,7 @@ function responses(path: string, projectValue = project, itemValues = items) {
 }
 function Location() { return <span data-testid="location">{useLocation().pathname}</span>; }
 function renderPlanner(path = '/projects/project-1') {
+  // Paths may end in #comment-<ID>, as a comment's link does.
   return render(<MantineProvider><MemoryRouter initialEntries={[path]}><Location /><Routes><Route path="/projects/:projectID" element={<ProjectPlannerPage />} /><Route path="/projects/:projectID/issues/:issueNumber" element={<ProjectPlannerPage />} /><Route path="/projects" element={<span>Projects route</span>} /></Routes></MemoryRouter></MantineProvider>);
 }
 
@@ -89,6 +90,16 @@ describe('ProjectPlannerPage', () => {
     expect(issueDialog).toBeInTheDocument();
     expect(await screen.findByText(/updated priority/i)).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/projects/project-1/issues/1');
+  });
+
+  it('opens an issue at the comment its link names', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const comment = { id: '7d1c2b9e-3f4a-4b5c-8d6e-0f1a2b3c4d5e', workItemId: 'item-1', author: memberUser, body: 'Linked comment', createdAt: timestamp };
+    apiMock.mockImplementation(async (path) => (path.endsWith('/item-1/comments') ? { comments: [comment] } : responses(path)) as never);
+    renderPlanner(`/projects/project-1/issues/1#comment-${comment.id}`);
+    const linked = await screen.findByRole('article', { name: 'Comment by Alex' });
+    expect(linked).toHaveAttribute('id', `comment-${comment.id}`);
+    await waitFor(() => expect(linked).toHaveFocus());
   });
 
   it('creates and edits issues, project settings, and access', async () => {

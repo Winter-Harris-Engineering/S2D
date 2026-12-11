@@ -12,9 +12,11 @@ export function verifyOfflineCLIHelp(cli: string, env: NodeJS.ProcessEnv) {
     expect(result.stdout).toContain('Usage: s2d ' + command);
     expect(result.stdout).not.toContain('[fields]');
     expect(result.stdout).toMatch(/Options:|Commands:/);
+    // Help names options with two dashes, as errors and examples do.
+    expect(result.stdout, command).not.toMatch(/\n  -(?!-|h, --help\n)/);
   }
   const help = spawnSync(cli, ['help', 'issues', 'update'], { env: offline, encoding: 'utf8' });
-  for (const option of ['acceptance-notes', 'acceptance-notes-file', 'assignee', 'description-file', 'due', 'if-version', 'labels', 'milestone', 'number', 'priority', 'project', 'status', 'title', 'json']) expect(help.stdout).toContain('-' + option);
+  for (const option of ['acceptance-notes', 'acceptance-notes-file', 'assignee', 'description-file', 'due', 'if-version', 'labels', 'milestone', 'number', 'priority', 'project', 'status', 'title', 'json']) expect(help.stdout).toMatch(new RegExp(`\\n  --${option}( string| int)?\\n {8}\\S`));
   expect(help.stdout).toContain('Examples:');
   const failure = spawnSync(cli, ['issues', 'create', '--project', 'missing', '--title', 'Issue', '--json'], { env: offline, encoding: 'utf8' });
   expect(failure.status).toBe(1);

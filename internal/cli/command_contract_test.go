@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,20 +28,21 @@ func TestDetailedHelpIsOfflineAndComplete(t *testing.T) {
 			t.Fatalf("opaque help: %s", key)
 		}
 		if spec.output != "" {
-			for _, want := range []string{"Options:", "-json", "JSON output:", "Examples:", "--help"} {
+			for _, want := range []string{"Options:", "\n  --json\n", "JSON output:", "Examples:", "\n  -h, --help\n"} {
 				if !strings.Contains(help, want) {
-					t.Fatalf("%s omits %s", key, want)
+					t.Fatalf("%s omits %q", key, want)
 				}
 			}
+			checkOptionList(t, key, help)
 		} else if !strings.Contains(help, "Commands:") {
 			t.Fatalf("%s omits subcommands", key)
 		}
 	}
 	for key, wants := range map[string][]string{
-		"issues create":     {"-acceptance-notes", "-assignee", "-due", "-labels", "-milestone", "in_progress", "urgent", `default "backlog"`, `default "medium"`},
-		"issues update":     {"At least one", "none", "empty string", "preserving omitted", "-if-version", "-description-file", "-acceptance-notes-file", "409"},
+		"issues create":     {"--acceptance-notes string", "--assignee string", "--due string", "--labels string", "--milestone string", "in_progress", "urgent", `default "backlog"`, `default "medium"`},
+		"issues update":     {"At least one", "none", "empty string", "preserving omitted", "--if-version int", "--description-file string", "--acceptance-notes-file string", "409"},
 		"milestones update": {"--closed=false", "none", "RFC3339"},
-		"update":            {"--check", "--version", "-release-api", "Windows", "pending"},
+		"update":            {"--check", "--version", "--release-api string", "Windows", "pending"},
 		"server":            {"clears the saved login", "optional port"},
 		"issues comment":    {"UTF-8", "5,000", "mutually exclusive", "standard input"},
 		"issues list":       {"-label", "-milestone", "-assignee", "-priority", "-due", "unassigned", "0.2.0"},
@@ -408,5 +410,36 @@ func TestJSONErrorRetainsNonSuccessHTTPStatus(t *testing.T) {
 	var problem *APIError
 	if err := r.Run(context.Background(), []string{"whoami", "--json"}); !errors.As(err, &problem) || problem.Status != 428 {
 		t.Fatalf("status lost: %v", err)
+	}
+}
+
+// checkOptionList requires help to list every flag the command parses as
+// --name, followed by its kind, with each description indented the same way.
+func checkOptionList(t *testing.T, key, help string) {
+	t.Helper()
+	_, options, _ := strings.Cut(help, "\nOptions:\n")
+	options, _, _ = strings.Cut(options, "\n\n")
+	lines := strings.Split(options, "\n")
+	var listed []string
+	for index := 0; index < len(lines); index += 2 {
+		name, description := lines[index], ""
+		if index+1 < len(lines) {
+			description = lines[index+1]
+		}
+		if !strings.HasPrefix(description, optionIndent) || strings.TrimSpace(description) == "" {
+			t.Fatalf("%s: option %q has no description indented by %q:\n%s", key, name, optionIndent, options)
+		}
+		if name == "  -h, --help" {
+			continue
+		}
+		if !strings.HasPrefix(name, "  --") {
+			t.Fatalf("%s lists %q without two dashes:\n%s", key, name, options)
+		}
+		listed = append(listed, strings.Fields(name)[0])
+	}
+	var parsed []string
+	newCommandFlags(key).VisitAll(func(option *flag.Flag) { parsed = append(parsed, "--"+option.Name) })
+	if strings.Join(listed, " ") != strings.Join(parsed, " ") {
+		t.Fatalf("%s help lists %v, but parses %v", key, listed, parsed)
 	}
 }

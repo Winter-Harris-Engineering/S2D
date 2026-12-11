@@ -907,7 +907,7 @@ func (s *Server) listWorkItems(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		return
 	}
-	writePage(w, r, "items", items, func(item core.WorkItem) string {
+	writePage(w, r, "items", s.linkIssues(project.ID, items), func(item core.WorkItem) string {
 		return fmt.Sprintf("%d %s %s %s", item.Number, item.Title, item.Description, item.AcceptanceNotes)
 	})
 }
@@ -935,7 +935,7 @@ func (s *Server) createWorkItem(w http.ResponseWriter, r *http.Request) {
 	if handleStoreError(w, err) {
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"item": item})
+	writeJSON(w, http.StatusCreated, map[string]any{"item": s.linkIssue(project.ID, item)})
 }
 
 func (s *Server) listWorkItemActivity(w http.ResponseWriter, r *http.Request) {

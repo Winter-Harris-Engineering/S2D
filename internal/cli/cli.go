@@ -378,6 +378,8 @@ type issueSummary struct {
 	} `json:"milestone"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// Servers from 0.3.0 send the issue's web link.
+	URL string `json:"url"`
 }
 
 type issueActivitySummary struct {
@@ -618,7 +620,7 @@ func (runner *Runner) createIssue(ctx context.Context, config Config, args []str
 	if done, err := runner.mutation(ctx, config, http.MethodPost, "/api/v1/projects/"+url.PathEscape(project.ID)+"/work-items", input, &result, *flags.Bool("json")); done || err != nil {
 		return err
 	}
-	fmt.Fprintf(runner.Out, "Created #%d %s\n", result.Item.Number, result.Item.Title)
+	fmt.Fprintf(runner.Out, "Created #%d %s\n%s\n", result.Item.Number, result.Item.Title, issueLink(config, project.ID, &result.Item))
 	return nil
 }
 
@@ -739,7 +741,7 @@ func (runner *Runner) updateIssue(ctx context.Context, config Config, args []str
 	if done, err := runner.mutation(ctx, config, http.MethodPatch, path, input, &result, *flags.Bool("json")); done || err != nil {
 		return err
 	}
-	fmt.Fprintf(runner.Out, "Updated #%d %s (%s, %s)\n", result.Item.Number, result.Item.Title, result.Item.Status, result.Item.Priority)
+	fmt.Fprintf(runner.Out, "Updated #%d %s (%s, %s)\n%s\n", result.Item.Number, result.Item.Title, result.Item.Status, result.Item.Priority, issueLink(config, project.ID, &result.Item))
 	return nil
 }
 

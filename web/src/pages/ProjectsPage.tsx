@@ -1,13 +1,13 @@
 import { ActionIcon, Alert, Badge, Button, Card, Divider, Group, Modal, Select, SimpleGrid, Skeleton, Stack, Text, Textarea, TextInput, ThemeIcon, Title } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import { IconArrowRight, IconFolderPlus, IconSettings, IconTerminal2 } from '@tabler/icons-react';
+import { IconFolderPlus, IconSettings, IconTerminal2 } from '@tabler/icons-react';
 import { useCallback, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { api, jsonBody } from '../api';
 import { useAuth } from '../auth';
 import { apiCollection } from '../collections';
 import { AsyncError } from '../components/AsyncState';
+import { OpenBoardLink } from '../components/OpenBoardLink';
 import { ProjectMembersDialog } from '../components/management/ProjectMembersDialog';
 import { useAsyncResource } from '../hooks/useAsyncResource';
 import type { Organization, Project } from '../types';
@@ -39,7 +39,7 @@ export function ProjectsPage() {
       {error && <AsyncError title="Projects unavailable" detail={error} onRetry={() => void reload()} />}
       {!loading && !error && organizations.length === 0 && <Alert color="violet" title="Organization required">Ask an administrator to add you directly to an organization or to one of its teams before creating a project.</Alert>}
       {loading && !data ? <Skeleton h={280} radius="lg" /> : projects.length === 0 && !error ? <Card withBorder radius="lg" p={50} ta="center"><ThemeIcon mx="auto" size={54} variant="light"><IconTerminal2 size={27} /></ThemeIcon><Title order={3} mt="md">Your project list is clear</Title><Text c="dimmed" mt="xs">Create a project to begin organizing your team’s work.</Text></Card> :
-        <SimpleGrid cols={{ base: 1, md: 2, lg: 3 }}>{projects.map((project) => <Card key={project.id} withBorder radius="lg" p="lg" className="project-card"><Group justify="space-between"><ThemeIcon variant="light" color="violet"><IconTerminal2 size={18} /></ThemeIcon><Badge variant="light">{project.currentRole}</Badge></Group><Title order={3} mt="lg">{project.name}</Title><Text size="xs" c="dimmed" mt={4}>{organizations.find((org) => org.id === project.organizationId)?.name ?? 'Organization'}</Text><Text size="sm" c="dimmed" mt="md" lineClamp={2} mih={42}>{project.description || 'No description yet.'}</Text><Divider my="md" /><Group justify="space-between"><Button component={Link} to={`/projects/${project.id}`} variant="light" size="xs" rightSection={<IconArrowRight size={14} />}>Open board</Button>{(project.currentRole === 'owner' || user?.role === 'admin') && <ActionIcon variant="subtle" aria-label={`Manage ${project.name}`} onClick={() => setManage(project)}><IconSettings size={18} /></ActionIcon>}</Group></Card>)}</SimpleGrid>}
+        <SimpleGrid cols={{ base: 1, md: 2, lg: 3 }}>{projects.map((project) => <Card key={project.id} withBorder radius="lg" p="lg" className="project-card"><Group justify="space-between"><ThemeIcon variant="light" color="violet"><IconTerminal2 size={18} /></ThemeIcon><Badge variant="light">{project.currentRole}</Badge></Group><Title order={3} mt="lg">{project.name}</Title><Text size="xs" c="dimmed" mt={4}>{organizations.find((org) => org.id === project.organizationId)?.name ?? 'Organization'}</Text><Text size="sm" c="dimmed" mt="md" lineClamp={2} mih={42}>{project.description || 'No description yet.'}</Text><Divider my="md" /><Group justify="space-between"><OpenBoardLink project={project} />{(project.currentRole === 'owner' || user?.role === 'admin') && <ActionIcon variant="subtle" className="project-card-action" aria-label={`Manage ${project.name}`} onClick={() => setManage(project)}><IconSettings size={18} /></ActionIcon>}</Group></Card>)}</SimpleGrid>}
       <Modal opened={opened} onClose={modal.close} title="Create a project" centered>
         <Stack>
           {formError && <Alert color="red">{formError}</Alert>}

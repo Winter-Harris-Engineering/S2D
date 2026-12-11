@@ -21,7 +21,6 @@ import {
 import { notifications } from '@mantine/notifications';
 import {
   IconArrowLeft,
-  IconArrowRight,
   IconBuilding,
   IconChevronRight,
   IconFolder,
@@ -39,6 +38,7 @@ import { api, jsonBody } from '../api';
 import { useAuth } from '../auth';
 import { apiCollection } from '../collections';
 import { AsyncError } from '../components/AsyncState';
+import { OpenBoardLink } from '../components/OpenBoardLink';
 import { useAsyncResource } from '../hooks/useAsyncResource';
 import type { Organization, OrganizationMembership, Project, Team, User } from '../types';
 import { TeamMembersDialog } from '../components/management/MembershipDialogs';
@@ -180,7 +180,7 @@ export function OrganizationProjectsPage() {
       <OrganizationHeader organization={data.organization} section="Projects" action={<Button leftSection={<IconFolderPlus size={17} />} onClick={() => setCreating(true)}>New project</Button>} />
       <SimpleGrid cols={{ base: 1, md: 2, lg: 3 }}>{data.projects.map((project) => {
         const canManage = user?.role === 'admin' || project.currentRole === 'owner';
-        return <Card key={project.id} withBorder radius="lg" p="lg" className="project-card"><Group justify="space-between"><ThemeIcon variant="light"><IconFolder size={18} /></ThemeIcon><Badge variant="light">{project.currentRole}</Badge></Group><Title order={3} mt="lg">{project.name}</Title><Text size="sm" c="dimmed" mt="md" mih={42}>{project.description || 'No description yet.'}</Text><Divider my="md" /><Group justify="space-between"><Button component={Link} to={`/projects/${project.id}`} variant="light" size="xs" rightSection={<IconArrowRight size={14} />}>Open board</Button>{canManage && <Group gap="xs"><ActionIcon variant="subtle" aria-label={`Edit ${project.name}`} onClick={() => setEditing(project)}><IconPencil size={17} /></ActionIcon><ActionIcon variant="subtle" aria-label={`Manage ${project.name} access`} onClick={() => setManaging(project)}><IconSettings size={17} /></ActionIcon></Group>}</Group></Card>;
+        return <Card key={project.id} withBorder radius="lg" p="lg" className="project-card"><Group justify="space-between"><ThemeIcon variant="light"><IconFolder size={18} /></ThemeIcon><Badge variant="light">{project.currentRole}</Badge></Group><Title order={3} mt="lg">{project.name}</Title><Text size="sm" c="dimmed" mt="md" mih={42}>{project.description || 'No description yet.'}</Text><Divider my="md" /><Group justify="space-between"><OpenBoardLink project={project} />{canManage && <Group gap="xs"><ActionIcon variant="subtle" className="project-card-action" aria-label={`Edit ${project.name}`} onClick={() => setEditing(project)}><IconPencil size={17} /></ActionIcon><ActionIcon variant="subtle" className="project-card-action" aria-label={`Manage ${project.name} access`} onClick={() => setManaging(project)}><IconSettings size={17} /></ActionIcon></Group>}</Group></Card>;
       })}</SimpleGrid>
       {data.projects.length === 0 && <Card withBorder radius="lg" p={45} ta="center"><Title order={3}>No projects here yet</Title><Text c="dimmed" mt="xs">Create the first project for {data.organization.name}.</Text></Card>}
       <ProjectFormDialog opened={creating} organizationID={organizationID} onClose={() => setCreating(false)} onSaved={async () => { setCreating(false); await reload(); }} />

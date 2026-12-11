@@ -37,6 +37,16 @@ it('shows sign in after setup is complete without a session', async () => {
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/sso', expect.anything());
 });
 
+it('returns to the same issue and comment after sign-in', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path === '/api/v1/setup') return new Response(JSON.stringify({ setupRequired: false }));
+    if (path === '/api/v1/me') return new Response(JSON.stringify({ detail: 'authentication required' }), { status: 401 });
+    return new Response(JSON.stringify({ enabled: true }));
+  }));
+  render(<MantineProvider><MemoryRouter initialEntries={['/projects/p/issues/3#comment-c1']}><AuthProvider><App /></AuthProvider></MemoryRouter></MantineProvider>);
+  expect(await screen.findByRole('link', { name: 'Sign in with Microsoft' })).toHaveAttribute('href', '/api/v1/auth/entra/start?returnTo=%2Fprojects%2Fp%2Fissues%2F3%23comment-c1');
+});
+
 it('requires a session before loading SSO administration', async () => {
   const fetchMock = vi.fn(async (path: string) => {
     if (path === '/api/v1/setup') return new Response(JSON.stringify({ setupRequired: false }));

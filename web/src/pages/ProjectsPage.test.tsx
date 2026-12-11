@@ -1,6 +1,6 @@
 import { MantineProvider } from '@mantine/core';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import { ProjectsPage } from './ProjectsPage';
@@ -68,12 +68,30 @@ describe('ProjectsPage', () => {
     await waitFor(() => expect(apiMock.mock.calls.length).toBeGreaterThan(2));
   });
 
+  it('opens a board from its card while the settings button opens the management dialog', async () => {
+    render(<MantineProvider><MemoryRouter initialEntries={['/projects']}><Routes><Route path="/projects" element={<ProjectsPage />} /><Route path="/projects/:projectID" element={<span>Board route</span>} /></Routes></MemoryRouter></MantineProvider>);
+    const link = await screen.findByRole('link', { name: 'Open board for Control Plane' });
+    expect(link).toHaveAttribute('href', '/projects/project-1');
+    // The link's ::after covers the card, so a click anywhere on it opens the board.
+    expect(link).toHaveClass('project-card-link');
+    const card = link.closest('.project-card') as HTMLElement;
+    expect(within(card).getAllByRole('link')).toHaveLength(1);
+    const settings = within(card).getByRole('button', { name: 'Manage Control Plane' });
+    expect(settings).toHaveClass('project-card-action');
+    fireEvent.click(settings);
+    expect(screen.getByText('Managing Control Plane')).toBeInTheDocument();
+    expect(screen.queryByText('Board route')).not.toBeInTheDocument();
+    fireEvent.click(link);
+    expect(await screen.findByText('Board route')).toBeInTheDocument();
+  });
+
   it('shows empty states and limits access management to owners and admins', async () => {
     role = 'user';
     apiMock.mockImplementation(async (path) => path === '/projects' ? { projects: [{ ...project, description: '', currentRole: 'viewer' }] } as never : { organizations: [organization] } as never);
     const page = renderPage();
     expect(await screen.findByText('No description yet.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Manage Control Plane')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open board for Control Plane' })).toHaveAttribute('href', '/projects/project-1');
     page.unmount();
     apiMock.mockImplementation(async (path) => path === '/projects' ? { projects: [] } as never : { organizations: [] } as never);
     renderPage();

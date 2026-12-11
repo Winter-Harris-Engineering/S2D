@@ -106,6 +106,14 @@ describe('organization pages', () => {
   it('creates, edits, and manages projects within an organization', async () => {
     renderRoute(<OrganizationProjectsPage />);
     expect(await screen.findByText('Control Plane')).toBeInTheDocument();
+    // As on the Projects page, the card's one link covers it; Edit and Manage access sit above.
+    const link = screen.getByRole('link', { name: 'Open board for Control Plane' });
+    expect(link).toHaveAttribute('href', '/projects/project-1');
+    expect(link).toHaveClass('project-card-link');
+    const card = link.closest('.project-card') as HTMLElement;
+    expect(within(card).getAllByRole('link')).toHaveLength(1);
+    expect(within(card).getByRole('button', { name: 'Edit Control Plane' })).toHaveClass('project-card-action');
+    expect(within(card).getByRole('button', { name: 'Manage Control Plane access' })).toHaveClass('project-card-action');
     fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     let dialog = await openDialog('Create project');
     fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Release Train' } });
