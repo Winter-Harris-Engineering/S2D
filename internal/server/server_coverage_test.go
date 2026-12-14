@@ -240,8 +240,8 @@ func TestHelpersOriginsAndWebServing(t *testing.T) {
 		},
 		"identity password": func(w http.ResponseWriter) bool { return validateIdentity(w, "Valid", "valid@example.com", "short") },
 		"profile email":     func(w http.ResponseWriter) bool { return validateProfile(w, "Valid", "bad") },
-		"resource length":   func(w http.ResponseWriter) bool { return validateResourceName(w, "x") },
-		"resource slug":     func(w http.ResponseWriter) bool { return validateResourceName(w, "--") },
+		"resource length":   func(w http.ResponseWriter) bool { return validateResourceName(w, "name", "x") },
+		"resource slug":     func(w http.ResponseWriter) bool { return validateResourceName(w, "name", "--") },
 		"work title": func(w http.ResponseWriter) bool {
 			return validateWorkItem(w, workItemInput{Status: core.WorkItemBacklog, Priority: core.WorkItemMedium})
 		},
@@ -264,7 +264,7 @@ func TestHelpersOriginsAndWebServing(t *testing.T) {
 		}
 	}
 	validRecorder := httptest.NewRecorder()
-	if !validateResourceName(validRecorder, "Valid") || !validateWorkItem(validRecorder, workItemInput{Title: "x", Status: core.WorkItemDone, Priority: core.WorkItemHigh}) {
+	if !validateResourceName(validRecorder, "name", "Valid") || !validateWorkItem(validRecorder, workItemInput{Title: "x", Status: core.WorkItemDone, Priority: core.WorkItemHigh}) {
 		t.Fatal("valid resources rejected")
 	}
 

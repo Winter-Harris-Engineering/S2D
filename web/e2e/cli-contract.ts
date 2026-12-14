@@ -18,6 +18,9 @@ export function verifyOfflineCLIHelp(cli: string, env: NodeJS.ProcessEnv) {
   const help = spawnSync(cli, ['help', 'issues', 'update'], { env: offline, encoding: 'utf8' });
   for (const option of ['acceptance-notes', 'acceptance-notes-file', 'assignee', 'description-file', 'due', 'if-version', 'labels', 'milestone', 'number', 'priority', 'project', 'status', 'title', 'json']) expect(help.stdout).toMatch(new RegExp(`\\n  --${option}( string| int)?\\n {8}\\S`));
   expect(help.stdout).toContain('Examples:');
+  // Help says issue text is plain text and gives its limits in bytes.
+  expect(help.stdout).toContain('Plain-text issue title, at most 200 bytes');
+  expect(help.stdout).toContain('does not render Markdown');
   const failure = spawnSync(cli, ['issues', 'create', '--project', 'missing', '--title', 'Issue', '--json'], { env: offline, encoding: 'utf8' });
   expect(failure.status).toBe(1);
   expect(failure.stdout).toBe('');

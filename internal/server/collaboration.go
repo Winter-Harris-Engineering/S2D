@@ -35,7 +35,7 @@ func (s *Server) createProjectLabel(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 		Color string `json:"color"`
 	}
-	if !decodeJSON(w, r, &input) || !validateResourceName(w, input.Name) {
+	if !decodeJSON(w, r, &input) || !validateResourceName(w, "name", input.Name) {
 		return
 	}
 	if !labelColorPattern.MatchString(input.Color) {
@@ -146,11 +146,10 @@ func (s *Server) deleteProjectMilestone(w http.ResponseWriter, r *http.Request) 
 }
 
 func validateMilestone(w http.ResponseWriter, input milestoneInput) bool {
-	if !validateResourceName(w, input.Title) {
+	if !validateResourceName(w, "title", input.Title) {
 		return false
 	}
-	if len(input.Description) > 2000 {
-		writeProblem(w, http.StatusBadRequest, "description must not exceed 2000 characters")
+	if tooLong(w, "description", input.Description, descriptionLimit) {
 		return false
 	}
 	if _, err := parseOptionalDate(input.DueAt); err != nil {
@@ -186,8 +185,11 @@ func (s *Server) createWorkItemComment(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	if len(strings.TrimSpace(input.Body)) == 0 || len(input.Body) > 5000 {
-		writeProblem(w, http.StatusBadRequest, "body must be between 1 and 5000 characters")
+	if strings.TrimSpace(input.Body) == "" {
+		writeProblem(w, http.StatusBadRequest, "body must not be blank")
+		return
+	}
+	if tooLong(w, "body", input.Body, commentLimit) {
 		return
 	}
 	comment, err := s.store.CreateWorkItemComment(r.Context(), project.ID, chi.URLParam(r, "workItemID"), currentUser(r).ID, input.Body)

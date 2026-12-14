@@ -124,8 +124,8 @@ func TestIssuePatchValidatesTheFieldsItSends(t *testing.T) {
 		status int
 		detail string
 	}{
-		{map[string]any{"title": ""}, 400, "title must be between 1 and 200 characters"},
-		{map[string]any{"title": nil}, 400, "title must be between 1 and 200 characters"},
+		{map[string]any{"title": ""}, 400, "title must not be blank"},
+		{map[string]any{"title": nil}, 400, "title must not be blank"},
 		{map[string]any{"status": "closed"}, 400, "status must be backlog"},
 		{map[string]any{"priority": "critical"}, 400, "priority must be low"},
 		{map[string]any{"description": strings.Repeat("x", 10001)}, 400, "description must not exceed"},

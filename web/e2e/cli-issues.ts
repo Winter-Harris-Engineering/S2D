@@ -72,6 +72,26 @@ export function verifyCLIIssueTextFiltersAndVersions(cli: string, env: NodeJS.Pr
   }
   expect(numbers()).toHaveLength(before);
 
+  // Limits count bytes of UTF-8: multibyte text exactly at a limit is accepted,
+  // and one byte more fails with the server's message giving the limit in bytes.
+  const bytes = (count: number) => {
+    const text = 'x' + 'é€😀'.repeat(Math.floor((count - 1) / 9));
+    return text + 'y'.repeat(count - Buffer.byteLength(text));
+  };
+  const atLimit = run(['issues', 'create', ...scope, '--title', bytes(200), '--description-file', file('at-limit.md', bytes(10000)), '--acceptance-notes', bytes(10000)]).item as Issue;
+  expect(Buffer.byteLength(atLimit.title)).toBe(200);
+  expect(Buffer.byteLength(show(atLimit.number).description)).toBe(10000);
+  expect(run(['issues', 'comment', ...scope, '--number', String(atLimit.number), '--body', bytes(5000)]).comment.body).toBe(bytes(5000));
+  for (const [args, message] of [
+    [['issues', 'create', ...scope, '--title', bytes(201)], 'title must not exceed 200 bytes'],
+    [[...create, '--acceptance-notes', bytes(10001)], 'acceptanceNotes must not exceed 10000 bytes'],
+    [['issues', 'update', ...scope, '--number', String(atLimit.number), '--description', bytes(10001)], 'description must not exceed 10000 bytes'],
+    [['issues', 'comment', ...scope, '--number', String(atLimit.number), '--body', bytes(5001)], 'body must not exceed 5000 bytes'],
+    [['milestones', 'create', ...scope, '--title', 'Limits', '--description', bytes(2001)], 'description must not exceed 2000 bytes'],
+  ] as Array<[string[], string]>) {
+    expect(fail(args)).toEqual({ error: message, status: 400 });
+  }
+
   // Every filter applies to the whole project, alone and combined.
   const { label } = run(['labels', 'create', ...scope, '--name', 'Backend', '--color', '#3366cc']);
   run(['milestones', 'create', ...scope, '--title', 'Filter milestone']);

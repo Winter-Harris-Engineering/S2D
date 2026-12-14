@@ -39,12 +39,15 @@ func TestDetailedHelpIsOfflineAndComplete(t *testing.T) {
 		}
 	}
 	for key, wants := range map[string][]string{
-		"issues create":     {"--acceptance-notes string", "--assignee string", "--due string", "--labels string", "--milestone string", "in_progress", "urgent", `default "backlog"`, `default "medium"`},
-		"issues update":     {"At least one", "none", "empty string", "preserving omitted", "--if-version int", "--description-file string", "--acceptance-notes-file string", "409"},
-		"milestones update": {"--closed=false", "none", "RFC3339"},
+		"issues create":     {"--acceptance-notes string", "--assignee string", "--due string", "--labels string", "--milestone string", "in_progress", "urgent", `default "backlog"`, `default "medium"`, "title, at most 200 bytes", "description, at most 10,000 bytes", "criteria, at most 10,000 bytes", "does not render Markdown", "count bytes of UTF-8"},
+		"issues update":     {"At least one", "none", "empty string", "preserving omitted", "--if-version int", "--description-file string", "--acceptance-notes-file string", "409", "Plain-text issue title", "does not render Markdown"},
+		"milestones create": {"title, 2 to 100 bytes", "Plain-text milestone description, at most 2,000 bytes"},
+		"milestones update": {"--closed=false", "none", "RFC3339", "New title, 2 to 100 bytes", "at most 2,000 bytes"},
+		"projects create":   {"name, 2 to 100 bytes", "Plain-text project description, at most 2,000 bytes"},
+		"labels create":     {"name, 2 to 100 bytes"},
 		"update":            {"--check", "--version", "--release-api string", "Windows", "pending"},
 		"server":            {"clears the saved login", "optional port"},
-		"issues comment":    {"UTF-8", "5,000", "mutually exclusive", "standard input"},
+		"issues comment":    {"UTF-8", "plain-text comment, at most 5,000 bytes", "mutually exclusive", "standard input", "does not render Markdown"},
 		"issues list":       {"-label", "-milestone", "-assignee", "-priority", "-due", "unassigned", "0.2.0"},
 		"api post":          {"-data-file", "1 MiB"},
 		"issues delete":     {"irreversible", "--json does not bypass"},
