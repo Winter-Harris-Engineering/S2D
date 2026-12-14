@@ -111,9 +111,27 @@ s2d issues show --project PROJECT_ID --number ISSUE_NUMBER --json
 - Issue and milestone due dates accept `YYYY-MM-DD` or RFC3339; date-only values use noon UTC. Use an agreed date, not a copied example deadline. Clear with `--due none`, `--assignee none`, `--milestone none`, or `--labels none`. Empty strings clear description/acceptance notes.
 - Comments accept exactly one of `--body` or `--body-file`. The body must be nonblank and at most 5000 bytes. Use a file for multiline evidence so shell quoting does not alter it.
 - Links: on S2D server 0.3.0 or later, issue JSON includes `url`, the issue's web page, and comment JSON includes `url`, which opens the issue at that comment. Report these links rather than building URLs. Human output of `issues create`, `update`, `comment`, and `show` prints the link, built from the configured server for older servers.
-- The server limits issue titles to 200 bytes, issue descriptions and acceptance notes to 10000 bytes, and milestone descriptions to 2000 bytes.
+- Issue text and comments are plain text; see [Write plain text](#write-plain-text). The server's limits count bytes of UTF-8, not characters: issue titles 200, issue descriptions and acceptance notes 10,000 each, comments 5,000, project and milestone descriptions 2,000, and project and label names and milestone titles 2 to 100. From server 0.3.1, a value over its limit fails with a message that names the field and its limit in bytes, such as `description must not exceed 10000 bytes`.
 - `milestones update` matches `--milestone` by title (case-insensitive) or ID and accepts a new title, description, due date, and `--closed` or `--closed=false`. Read milestone lists for whole-project `openCount`/`doneCount`; mutation results do not recalculate progress.
 - `labels create` needs a six-digit hex color; quote `#RRGGBB` so the shell does not treat it as a comment.
+
+## Write plain text
+
+S2D shows issue titles, descriptions, acceptance notes, and comments as written, with their line breaks. It does not render Markdown, so `#`, `**`, and backticks appear as typed. Lay out a technical ticket with a blank line between sections, `- ` at the start of each list item, and commands and paths on lines of their own:
+
+```text
+Sign-in fails for an email address with a plus sign.
+
+Steps
+- Create the user first+test@example.com.
+- Sign in from the CLI:
+  s2d login --no-browser
+
+Expected
+- The CLI signs in, and s2d whoami names the user.
+```
+
+Accented letters, symbols, and emoji take 2 to 4 bytes each, so text that uses them reaches a limit in fewer characters.
 
 ## Delete deliberately
 
@@ -165,7 +183,7 @@ s2d api get 'projects/PROJECT_ID/work-items?limit=100&cursor=URL_ENCODED_CURSOR'
 s2d api get 'projects/PROJECT_ID/members'
 ```
 
-Prefer the `issues list` filters, which resolve names and follow every page. Replace `YYYY-MM-DD` with the relevant user's current calendar day and URL-encode query values. Work-item filters are `q` (at most 200 characters), `status`, `priority`, `assignee` (user ID or `unassigned`), `milestone` (ID or `none`), `label` (ID or `none`; server 0.2.0 or later), and `due` (`overdue` or `upcoming`). Labels and milestones match by ID only. An unknown parameter returns 400 on server 0.2.0 or later. Due filters require `today` and exclude completed issues. Filters apply before pagination. Paged collections, such as organizations, projects, and work items, accept `limit` 1–100 (default 50); follow each opaque `page.nextCursor` while retaining the same filters. Label, milestone, member, comment, and activity lists return the complete set. Milestone listing returns whole-project progress counts.
+Prefer the `issues list` filters, which resolve names and follow every page. Replace `YYYY-MM-DD` with the relevant user's current calendar day and URL-encode query values. Work-item filters are `q` (at most 200 bytes), `status`, `priority`, `assignee` (user ID or `unassigned`), `milestone` (ID or `none`), `label` (ID or `none`; server 0.2.0 or later), and `due` (`overdue` or `upcoming`). Labels and milestones match by ID only. An unknown parameter returns 400 on server 0.2.0 or later. Due filters require `today` and exclude completed issues. Filters apply before pagination. Paged collections, such as organizations, projects, and work items, accept `limit` 1–100 (default 50); follow each opaque `page.nextCursor` while retaining the same filters. Label, milestone, member, comment, and activity lists return the complete set. Milestone listing returns whole-project progress counts.
 
 `s2d api <get|post|patch|put|delete> <relative-path> [--data JSON]` uses the configured endpoint and device token. Paths omit `/api/v1` and the leading slash, such as `projects/PROJECT_ID/milestones`; Git Bash on Windows rewrites an argument that starts with `/` into a file path. Arbitrary hosts, redirects, and dot segments are rejected. Project routes must identify the project explicitly, regardless of saved scope. Success returns the API JSON or `null` for HTTP 204. Inspect the [API contract](https://github.com/Winter-Harris-Engineering/S2D/blob/main/docs/api.md) and current server behavior before low-level mutations:
 

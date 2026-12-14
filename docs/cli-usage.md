@@ -74,6 +74,33 @@ Every operational command accepts `--json`, including writes, `server`, `login`,
 
 `labels` and `milestones` use the same explicit or active project scope. Labels can be listed, created with a six-digit hex color, or deleted by name/ID. Milestones can be listed, created, updated, closed/reopened with `--closed` or `--closed=false`, and deleted by title/ID. `--due YYYY-MM-DD` or RFC3339 sets a milestone target (date-only values use noon UTC); `--due none` clears it. Milestone lists provide whole-project progress counts; create/update results do not recalculate those counts. Deleting a label or milestone removes that reference from existing issues, so use these commands deliberately. `s2d api` remains available for structured JSON workflows.
 
+## Issue text is plain text
+
+Issue titles, descriptions, acceptance notes, and comments are plain text. The web app shows them as written, with their line breaks, and does not render Markdown, so `#`, `**`, and backticks appear as typed. Put a blank line between sections, start each list item with `- `, and put commands and paths on lines of their own:
+
+```text
+Sign-in fails for an email address with a plus sign.
+
+Steps
+- Create the user first+test@example.com.
+- Sign in from the CLI:
+  s2d login --no-browser
+
+Expected
+- The CLI signs in and s2d whoami names the user.
+```
+
+Limits count bytes of UTF-8, not characters. An accented letter takes 2 bytes, many symbols 3, and an emoji 4, so text that uses them reaches a limit in fewer characters.
+
+| Text | Flags | Limit |
+| --- | --- | --- |
+| Issue title | `--title` on `issues create` and `issues update` | 200 bytes; not blank |
+| Issue description and acceptance notes | `--description`, `--acceptance-notes`, and their file flags | 10,000 bytes each |
+| Comment | `--body` and `--body-file` | 5,000 bytes; not blank |
+| Project and milestone description | `--description` and `--description-file` on `projects create`, `milestones create`, and `milestones update` | 2,000 bytes |
+| Project and label name, milestone title | `--name` on `projects create` and `labels create`, `--title` on `milestones create` and `milestones update` | 2 to 100 bytes |
+
+The server checks inline text. Its error names the field and the limit in bytes, such as `description must not exceed 10000 bytes`; servers before 0.3.1 count the same bytes, but their messages say characters. A file flag checks its limit before sending anything.
 
 ## Long text from a file or standard input
 

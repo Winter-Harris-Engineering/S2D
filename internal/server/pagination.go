@@ -15,11 +15,12 @@ type pageMetadata struct {
 }
 
 func writePage[T any](w http.ResponseWriter, r *http.Request, key string, values []T, searchable func(T) string) bool {
-	query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
-	if len(query) > 200 {
-		writeProblem(w, http.StatusBadRequest, "q must not exceed 200 characters")
+	// Measure the search as sent: lowercasing can lengthen some letters.
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if tooLong(w, "q", query, searchLimit) {
 		return false
 	}
+	query = strings.ToLower(query)
 	limit := 50
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		parsed, err := strconv.Atoi(raw)

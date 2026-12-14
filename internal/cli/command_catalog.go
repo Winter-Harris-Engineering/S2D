@@ -17,10 +17,10 @@ var (
 	numberOption  = commandOption{"number", "int", "", "Required positive project-local issue number"}
 	jsonOption    = commandOption{"json", "bool", "", "Print one JSON result on stdout; failures use JSON on stderr and exit 1"}
 	issueOptions  = []commandOption{
-		{"title", "string", "", "Issue title; required when creating"},
-		{"description", "string", "", "Issue description; an empty string clears it when updating"},
+		{"title", "string", "", "Plain-text issue title, at most 200 bytes; required when creating"},
+		{"description", "string", "", "Plain-text issue description, at most 10,000 bytes; an empty string clears it when updating"},
 		{"description-file", "string", "", "Read the description from a UTF-8 file, or - for standard input; at most 10,000 bytes"},
-		{"acceptance-notes", "string", "", "Completion criteria; an empty string clears them when updating"},
+		{"acceptance-notes", "string", "", "Plain-text completion criteria, at most 10,000 bytes; an empty string clears them when updating"},
 		{"acceptance-notes-file", "string", "", "Read the acceptance notes from a UTF-8 file, or - for standard input; at most 10,000 bytes"},
 		{"status", "string", "", "backlog, ready, in_progress, or done"},
 		{"priority", "string", "", "low, medium, high, or urgent"},
@@ -48,8 +48,12 @@ func issueCommandOptions(create bool) []commandOption {
 	return result
 }
 
+// Issue text is plain text until the web app renders Markdown, and the
+// server's limits count bytes, not characters.
+const plainTextNotes = "Issue text and comments are plain text: the web app shows them as written, with their line breaks, and does not render Markdown. Limits count bytes of UTF-8, so an accented letter takes 2 bytes, many symbols 3, and an emoji 4."
+
 // Text file flags read UTF-8, or standard input for -, before any request.
-const textFileNotes = "A file flag reads UTF-8 text, or standard input for -; only one flag can read standard input. It removes a UTF-8 byte-order mark, converts CRLF line endings to LF, and fails before any request when the file is empty, too long, not UTF-8, or contains a NUL byte. It cannot be combined with its inline flag."
+const textFileNotes ="A file flag reads UTF-8 text, or standard input for -; only one flag can read standard input. It removes a UTF-8 byte-order mark, converts CRLF line endings to LF, and fails before any request when the file is empty, too long, not UTF-8, or contains a NUL byte. It cannot be combined with its inline flag."
 
 func apiDataOptions() []commandOption {
 	return []commandOption{
@@ -139,7 +143,7 @@ var commandCatalog = map[string]commandSpec{
 	"projects create": {
 		usage:    "projects create --organization <slug-or-id> --name <name> [options]",
 		summary:  "Create a project in an accessible organization.",
-		options:  []commandOption{{"organization", "string", "", "Required organization slug or ID"}, {"name", "string", "", "Required project name; the server generates its slug"}, {"description", "string", "", "Project description"}, {"description-file", "string", "", "Read the description from a UTF-8 file, or - for standard input; at most 2,000 bytes"}},
+		options:  []commandOption{{"organization", "string", "", "Required organization slug or ID"}, {"name", "string", "", "Required project name, 2 to 100 bytes; the server generates its slug"}, {"description", "string", "", "Plain-text project description, at most 2,000 bytes"}, {"description-file", "string", "", "Read the description from a UTF-8 file, or - for standard input; at most 2,000 bytes"}},
 		notes:    textFileNotes,
 		output:   `The API response envelope: {"project":{…}}.`,
 		examples: []string{`s2d projects create --organization engineering --name "Delivery" --json`},
@@ -175,7 +179,7 @@ var commandCatalog = map[string]commandSpec{
 		usage:    "issues create [--project <name-or-slug-or-id>] --title <title> [options]",
 		summary:  "Create a numbered issue with optional planning fields.",
 		options:  issueCommandOptions(true),
-		notes:    "Assignees must be eligible project members; labels and milestones must belong to this project. Date-only values use noon UTC. Human output prints the new issue's web link. " + textFileNotes,
+		notes:    "Assignees must be eligible project members; labels and milestones must belong to this project. Date-only values use noon UTC. Human output prints the new issue's web link. " + plainTextNotes + " " + textFileNotes,
 		output:   `The API response envelope: {"item":{…}}; from server 0.3.0, item.url is the issue's web link.`,
 		examples: []string{`s2d issues create --project s2d --title "Improve login" --priority high --labels cli --json`, `s2d issues create --project s2d --title "Improve login" --description-file plan.md --acceptance-notes-file checks.md --json`},
 	},
@@ -183,15 +187,15 @@ var commandCatalog = map[string]commandSpec{
 		usage:    "issues update [--project <name-or-slug-or-id>] --number <number> [options]",
 		summary:  "Update an issue while preserving omitted fields.",
 		options:  issueCommandOptions(false),
-		notes:    "At least one changed field is required, and only the fields given are sent, so changes others made to other fields stay. Use none to clear optional references/dates and an empty string to clear description or acceptance notes. Date-only values use noon UTC. When you rewrite text based on an earlier read, pass that read's version with --if-version: if the issue changed since, nothing is written and the command fails, naming the current version (status 409 with --json). Human output prints the issue's web link. " + textFileNotes,
+		notes:    "At least one changed field is required, and only the fields given are sent, so changes others made to other fields stay. Use none to clear optional references/dates and an empty string to clear description or acceptance notes. Date-only values use noon UTC. When you rewrite text based on an earlier read, pass that read's version with --if-version: if the issue changed since, nothing is written and the command fails, naming the current version (status 409 with --json). Human output prints the issue's web link. " + plainTextNotes + " " + textFileNotes,
 		output:   `The API response envelope: {"item":{…}}, including the new version and, from server 0.3.0, url.`,
 		examples: []string{"s2d issues update --project s2d --number 12 --status done --json", "s2d issues update --project s2d --number 12 --assignee none --labels none", "s2d issues update --project s2d --number 12 --description-file plan.md --if-version 4 --json"},
 	},
 	"issues comment": {
 		usage:    "issues comment [--project <name-or-slug-or-id>] --number <number> (--body <text>|--body-file <path>) [options]",
 		summary:  "Add a comment to a project issue.",
-		options:  []commandOption{projectOption, numberOption, {"body", "string", "", "Nonblank comment text; mutually exclusive with --body-file"}, {"body-file", "string", "", "Read nonblank UTF-8 text from a file, or - for standard input; at most 5,000 bytes"}},
-		notes:    "Human output prints the comment's web link, which opens the issue at the comment. " + textFileNotes,
+		options:  []commandOption{projectOption, numberOption, {"body", "string", "", "Nonblank plain-text comment, at most 5,000 bytes; mutually exclusive with --body-file"}, {"body-file", "string", "", "Read nonblank UTF-8 text from a file, or - for standard input; at most 5,000 bytes"}},
+		notes:    "Human output prints the comment's web link, which opens the issue at the comment. " + plainTextNotes + " " + textFileNotes,
 		output:   `The API response envelope: {"comment":{…}}; from server 0.3.0, comment.url is the comment's web link.`,
 		examples: []string{"s2d issues comment --project s2d --number 12 --body-file evidence.txt --json"},
 	},
@@ -217,7 +221,7 @@ var commandCatalog = map[string]commandSpec{
 	"labels create": {
 		usage:    "labels create [--project <name-or-slug-or-id>] --name <name> --color <#RRGGBB> [options]",
 		summary:  "Create a project label.",
-		options:  []commandOption{projectOption, {"name", "string", "", "Required label name"}, {"color", "string", "", "Required six-digit hex color; quote #RRGGBB in the shell"}},
+		options:  []commandOption{projectOption, {"name", "string", "", "Required label name, 2 to 100 bytes"},{"color", "string", "", "Required six-digit hex color; quote #RRGGBB in the shell"}},
 		output:   `The API response envelope: {"label":{…}}.`,
 		examples: []string{`s2d labels create --project s2d --name reliability --color '#2563eb' --json`},
 	},
@@ -242,7 +246,7 @@ var commandCatalog = map[string]commandSpec{
 	"milestones create": {
 		usage:    "milestones create [--project <name-or-slug-or-id>] --title <title> [options]",
 		summary:  "Create an open milestone.",
-		options:  []commandOption{projectOption, {"title", "string", "", "Required milestone title"}, {"description", "string", "", "Milestone description"}, {"description-file", "string", "", "Read the description from a UTF-8 file, or - for standard input; at most 2,000 bytes"}, {"due", "string", "", "YYYY-MM-DD or RFC3339; date-only values use noon UTC"}},
+		options:  []commandOption{projectOption, {"title", "string", "", "Required milestone title, 2 to 100 bytes"}, {"description", "string", "", "Plain-text milestone description, at most 2,000 bytes"},{"description-file", "string", "", "Read the description from a UTF-8 file, or - for standard input; at most 2,000 bytes"}, {"due", "string", "", "YYYY-MM-DD or RFC3339; date-only values use noon UTC"}},
 		notes:    textFileNotes,
 		output:   `The API response envelope: {"milestone":{…}}.`,
 		examples: []string{`s2d milestones create --project s2d --title "Version one" --due 2026-12-01 --json`},
@@ -250,7 +254,7 @@ var commandCatalog = map[string]commandSpec{
 	"milestones update": {
 		usage:    "milestones update [--project <name-or-slug-or-id>] --milestone <title-or-id> [options]",
 		summary:  "Update a milestone while preserving omitted fields.",
-		options:  []commandOption{projectOption, {"milestone", "string", "", "Required milestone title or ID; use an ID if ambiguous"}, {"title", "string", "", "New title"}, {"description", "string", "", "New description; an empty string clears it"}, {"description-file", "string", "", "Read the new description from a UTF-8 file, or - for standard input; at most 2,000 bytes"}, {"due", "string", "", "YYYY-MM-DD, RFC3339, or none to clear; date-only uses noon UTC"}, {"closed", "bool", "", "Close with --closed; reopen with --closed=false"}},
+		options:  []commandOption{projectOption, {"milestone", "string", "", "Required milestone title or ID; use an ID if ambiguous"}, {"title", "string", "", "New title, 2 to 100 bytes"}, {"description", "string", "", "New plain-text description, at most 2,000 bytes; an empty string clears it"},{"description-file", "string", "", "Read the new description from a UTF-8 file, or - for standard input; at most 2,000 bytes"}, {"due", "string", "", "YYYY-MM-DD, RFC3339, or none to clear; date-only uses noon UTC"}, {"closed", "bool", "", "Close with --closed; reopen with --closed=false"}},
 		notes:    "At least one changed field is required. Boolean values use =true or =false, not a separate argument. " + textFileNotes,
 		output:   `The API response envelope: {"milestone":{…}}.`,
 		examples: []string{`s2d milestones update --project s2d --milestone "Version one" --closed --json`, `s2d milestones update --project s2d --milestone "Version one" --closed=false --due none`},

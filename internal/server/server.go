@@ -491,8 +491,7 @@ func (s *Server) startDeviceAuthorization(w http.ResponseWriter, r *http.Request
 	if strings.TrimSpace(input.ClientName) == "" {
 		input.ClientName = "s2d CLI"
 	}
-	if len(input.ClientName) > 100 {
-		writeProblem(w, http.StatusBadRequest, "clientName must not exceed 100 characters")
+	if tooLong(w, "clientName", input.ClientName, clientNameLimit) {
 		return
 	}
 	raw, hash, err := newToken(32)
@@ -638,7 +637,7 @@ func (s *Server) listOrganizations(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createOrganization(w http.ResponseWriter, r *http.Request) {
 	var input struct{ Name string }
-	if !decodeJSON(w, r, &input) || !validateResourceName(w, input.Name) {
+	if !decodeJSON(w, r, &input) || !validateResourceName(w, "name", input.Name) {
 		return
 	}
 	organization, err := s.store.CreateOrganization(r.Context(), input.Name)
@@ -659,7 +658,7 @@ func (s *Server) getOrganization(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) updateOrganization(w http.ResponseWriter, r *http.Request) {
 	var input struct{ Name string }
-	if !decodeJSON(w, r, &input) || !validateResourceName(w, input.Name) {
+	if !decodeJSON(w, r, &input) || !validateResourceName(w, "name", input.Name) {
 		return
 	}
 	organization, err := s.store.UpdateOrganization(r.Context(), chi.URLParam(r, "organizationID"), input.Name)
@@ -766,7 +765,7 @@ func (s *Server) listTeams(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createTeam(w http.ResponseWriter, r *http.Request) {
 	var input struct{ OrganizationID, Name string }
-	if !decodeJSON(w, r, &input) || !validateResourceName(w, input.Name) {
+	if !decodeJSON(w, r, &input) || !validateResourceName(w, "name", input.Name) {
 		return
 	}
 	if input.OrganizationID == "" {
@@ -824,11 +823,10 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		Name           string `json:"name"`
 		Description    string `json:"description"`
 	}
-	if !decodeJSON(w, r, &input) || !validateResourceName(w, input.Name) {
+	if !decodeJSON(w, r, &input) || !validateResourceName(w, "name", input.Name) {
 		return
 	}
-	if len(input.Description) > 2000 {
-		writeProblem(w, http.StatusBadRequest, "description must not exceed 2000 characters")
+	if tooLong(w, "description", input.Description, descriptionLimit) {
 		return
 	}
 	if strings.TrimSpace(input.OrganizationID) == "" {
@@ -861,11 +859,10 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 	}
-	if !decodeJSON(w, r, &input) || !validateResourceName(w, input.Name) {
+	if !decodeJSON(w, r, &input) || !validateResourceName(w, "name", input.Name) {
 		return
 	}
-	if len(input.Description) > 2000 {
-		writeProblem(w, http.StatusBadRequest, "description must not exceed 2000 characters")
+	if tooLong(w, "description", input.Description, descriptionLimit) {
 		return
 	}
 	if err := s.store.UpdateProject(r.Context(), project.ID, input.Name, input.Description); handleStoreError(w, err) {
@@ -1240,8 +1237,8 @@ func validateIdentity(w http.ResponseWriter, displayName, email, password string
 }
 
 func validateProfile(w http.ResponseWriter, displayName, email string) bool {
-	if len(strings.TrimSpace(displayName)) < 2 || len(displayName) > 100 {
-		writeProblem(w, http.StatusBadRequest, "displayName must be between 2 and 100 characters")
+	if len(strings.TrimSpace(displayName)) < 2 || len(displayName) > nameLimit {
+		writeProblem(w, http.StatusBadRequest, fmt.Sprintf("displayName must be between 2 and %d bytes", nameLimit))
 		return false
 	}
 	address, err := mail.ParseAddress(strings.TrimSpace(email))
@@ -1252,25 +1249,26 @@ func validateProfile(w http.ResponseWriter, displayName, email string) bool {
 	return true
 }
 
-func validateResourceName(w http.ResponseWriter, name string) bool {
-	if len(strings.TrimSpace(name)) < 2 || len(name) > 100 {
-		writeProblem(w, http.StatusBadRequest, "name must be between 2 and 100 characters")
+// validateResourceName checks the name of an organization, team, project, or
+// label, or a milestone's title; field names it in the message.
+func validateResourceName(w http.ResponseWriter, field, name string) bool {
+	if len(strings.TrimSpace(name)) < 2 || len(name) > nameLimit {
+		writeProblem(w, http.StatusBadRequest, fmt.Sprintf("%s must be between 2 and %d bytes", field, nameLimit))
 		return false
 	}
 	if core.Slugify(name) == "" {
-		writeProblem(w, http.StatusBadRequest, "name must contain at least one letter or number")
+		writeProblem(w, http.StatusBadRequest, field+" must contain at least one letter or number")
 		return false
 	}
 	return true
 }
 
 func validateWorkItem(w http.ResponseWriter, input workItemInput) bool {
-	if len(strings.TrimSpace(input.Title)) == 0 || len(input.Title) > 200 {
-		writeProblem(w, http.StatusBadRequest, "title must be between 1 and 200 characters")
+	if strings.TrimSpace(input.Title) == "" {
+		writeProblem(w, http.StatusBadRequest, "title must not be blank")
 		return false
 	}
-	if len(input.AcceptanceNotes) > 10000 {
-		writeProblem(w, http.StatusBadRequest, "acceptanceNotes must not exceed 10000 characters")
+	if tooLong(w, "title", input.Title, titleLimit) || tooLong(w, "acceptanceNotes", input.AcceptanceNotes, issueTextLimit) {
 		return false
 	}
 	if len(input.LabelIDs) > 20 {
@@ -1281,8 +1279,7 @@ func validateWorkItem(w http.ResponseWriter, input workItemInput) bool {
 		writeProblem(w, http.StatusBadRequest, "dueAt must be an RFC3339 timestamp or empty")
 		return false
 	}
-	if len(input.Description) > 10000 {
-		writeProblem(w, http.StatusBadRequest, "description must not exceed 10000 characters")
+	if tooLong(w, "description", input.Description, issueTextLimit) {
 		return false
 	}
 	if !input.Status.Valid() {

@@ -88,6 +88,23 @@ From server 0.3.0, work-item objects, including the item in a `409` conflict, in
 
 Work-item listing accepts `q`, `limit`, `cursor`, `status`, `priority`, `assignee` (user ID, or `unassigned`), `milestone` (milestone ID or `none`), `label` (label ID or `none` for items without labels), and `due` (`overdue` or `upcoming`). Any other query parameter returns `400` and names it, so a misspelled filter cannot return every item. Labels and milestones match by ID, not name. A due filter requires `today=YYYY-MM-DD`; the browser supplies its local calendar day and stored due dates are compared by their UTC date component. Completed work items are excluded from due-date triage. Filters and `q` apply to the full project before cursor pagination. Milestone list responses include whole-project `openCount` and `doneCount`; create/update responses do not recalculate these aggregates. Read the list after a mutation when current progress is needed. A by-number lookup enforces the same project read permission as listing.
 
+### Plain text and size limits
+
+Issue titles, descriptions, acceptance notes, and comments are plain text. The web app shows them as written, with their line breaks, and does not render Markdown, so `#`, `**`, and backticks appear as typed. Lay out technical text with a blank line between sections, `- ` at the start of each list item, and commands and paths on lines of their own.
+
+Text limits count bytes of UTF-8, not characters. An accented letter takes 2 bytes, many symbols 3, and an emoji 4, so text that uses them reaches a limit in fewer characters. Text over a limit returns `400` with a message that names the field and its limit in bytes, such as `description must not exceed 10000 bytes`. Servers before 0.3.1 count the same bytes, but their messages say characters.
+
+| Text | Limit in bytes |
+| --- | --- |
+| Issue `title` | At most 200; not blank |
+| Issue `description` and `acceptanceNotes` | At most 10,000 each |
+| Comment `body` | At most 5,000; not blank |
+| Project and milestone `description` | At most 2,000 |
+| Organization, team, project, and label `name`, and milestone `title` | 2 to 100 |
+| User `displayName` | 2 to 100 |
+| Search `q` | At most 200 |
+| CLI device login `clientName` | At most 100 |
+
 ### Partial and conditional updates
 
 A work-item `PATCH` changes only the fields the request sends; omitted fields keep their values. Validation applies to the fields sent: `title`, `status`, and `priority` may not be empty when present, an empty string clears `description`, `acceptanceNotes`, `assigneeId`, `milestoneId`, or `dueAt`, `labelIds: []` removes every label, and an explicit `null` clears the field like an empty value. Clients that send every field keep working. A request that changes nothing returns the item unchanged and writes no activity.
