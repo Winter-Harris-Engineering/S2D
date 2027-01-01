@@ -30,7 +30,7 @@ COPY --from=web-production-deps /src/web/ ./web/
 COPY scripts/third-party-notices.py ./scripts/
 RUN python3 scripts/third-party-notices.py --output /out/THIRD_PARTY_NOTICES.txt
 
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk upgrade --no-cache \
     && apk add --no-cache ca-certificates \
     && addgroup -S s2d \
